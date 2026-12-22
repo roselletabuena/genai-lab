@@ -8,7 +8,8 @@ export interface SidebarProps {
   onToggleCollapse: () => void;
   isMobileDrawerOpen: boolean;
   onCloseMobileDrawer: () => void;
-  sidebarContent?: React.ReactNode;
+  sidebarContent?: React.ReactNode | ((context: { isCollapsed: boolean }) => React.ReactNode);
+  sidebarFooter?: React.ReactNode | ((context: { isCollapsed: boolean }) => React.ReactNode);
 }
 
 const FOCUS_RING_CLASS =
@@ -20,6 +21,7 @@ export function Sidebar({
   isMobileDrawerOpen,
   onCloseMobileDrawer,
   sidebarContent,
+  sidebarFooter,
 }: SidebarProps) {
   const collapseLabel = isCollapsed ? "Expand sidebar" : "Collapse sidebar";
 
@@ -68,7 +70,9 @@ export function Sidebar({
         </div>
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3" aria-label="Primary">
-          {!isCollapsed &&
+          {typeof sidebarContent === "function"
+            ? sidebarContent({ isCollapsed })
+            : !isCollapsed &&
             (sidebarContent ?? (
               <p className="px-2.5 text-sm text-[var(--fg-muted)]">Workspace ready</p>
             ))}
@@ -76,10 +80,13 @@ export function Sidebar({
 
         <div
           className={[
-            "shrink-0 border-t border-[var(--border-subtle)] p-2",
-            isCollapsed ? "flex justify-center" : "",
+            "flex shrink-0 flex-col gap-3 border-t border-[var(--border-subtle)] p-3",
+            isCollapsed ? "items-center p-2" : "",
           ].join(" ")}
         >
+          {typeof sidebarFooter === "function"
+            ? sidebarFooter({ isCollapsed })
+            : !isCollapsed && sidebarFooter}
           <ThemeToggle compact={isCollapsed} />
         </div>
       </aside>
@@ -120,12 +127,17 @@ export function Sidebar({
             </div>
 
             <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3" aria-label="Mobile primary">
-              {sidebarContent ?? (
-                <p className="px-2.5 text-sm text-[var(--fg-muted)]">Workspace ready</p>
-              )}
+              {typeof sidebarContent === "function"
+                ? sidebarContent({ isCollapsed: false })
+                : (sidebarContent ?? (
+                  <p className="px-2.5 text-sm text-[var(--fg-muted)]">Workspace ready</p>
+                ))}
             </nav>
 
-            <div className="shrink-0 border-t border-[var(--border-subtle)] p-2">
+            <div className="flex shrink-0 flex-col gap-3 border-t border-[var(--border-subtle)] p-3">
+              {typeof sidebarFooter === "function"
+                ? sidebarFooter({ isCollapsed: false })
+                : sidebarFooter}
               <ThemeToggle compact={false} />
             </div>
           </aside>

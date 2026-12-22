@@ -7,10 +7,16 @@ import { WorkspaceHeader } from "./workspace-header";
 export interface WorkspaceShellProps {
   children: React.ReactNode;
   headerContent?: React.ReactNode;
-  sidebarContent?: React.ReactNode;
+  sidebarContent?: React.ReactNode | ((context: { isCollapsed: boolean }) => React.ReactNode);
+  sidebarFooter?: React.ReactNode | ((context: { isCollapsed: boolean }) => React.ReactNode);
 }
 
-export function WorkspaceShell({ children, headerContent, sidebarContent }: WorkspaceShellProps) {
+export function WorkspaceShell({
+  children,
+  headerContent,
+  sidebarContent,
+  sidebarFooter,
+}: WorkspaceShellProps) {
   const [isDesktopCollapsed, setIsDesktopCollapsed] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -76,6 +82,7 @@ export function WorkspaceShell({ children, headerContent, sidebarContent }: Work
         isMobileDrawerOpen={isMobileDrawerOpen}
         onCloseMobileDrawer={() => closeMobileDrawer(false)}
         sidebarContent={sidebarContent}
+        sidebarFooter={sidebarFooter}
       />
 
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
