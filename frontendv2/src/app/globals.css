@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-bg-base: var(--bg-base);
+  --color-bg-surface: var(--bg-surface);
+  --color-bg-hover: var(--bg-hover);
+  --color-fg-primary: var(--fg-primary);
+  --color-fg-muted: var(--fg-muted);
+  --color-border-subtle: var(--border-subtle);
+  --color-ring-focus: var(--ring-focus);
+}
+
+:root {
+  --bg-base: #ffffff;
+  --bg-surface: #fafafa;
+  --bg-hover: #f4f4f5;
+  --fg-primary: #09090b;
+  --fg-muted: #71717a;
+  --border-subtle: #e4e4e7;
+  --ring-focus: #09090b;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-base: #09090b;
+  --bg-surface: #111113;
+  --bg-hover: #18181b;
+  --fg-primary: #fafafa;
+  --fg-muted: #a1a1aa;
+  --border-subtle: #27272a;
+  --ring-focus: #fafafa;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: var(--bg-base);
+  color: var(--fg-primary);
+}
