@@ -1,77 +1,119 @@
 {
-  "version": 1,
   "skills": {
+    "async-python-patterns": {
+      "commit": "ff6f98527df6232608e6915b089f762b289b39d1",
+      "computedHash": "5ed4e3ea95b394323088b0754668d72d8d0f70905826be41bf3b440f71fa9f07",
+      "skillPath": "plugins/python-development/skills/async-python-patterns/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
     "epic-creator": {
-      "source": "roselletabuena/skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "plugins/agile-planning/skills/epic-creator/SKILL.md",
-      "computedHash": "97df4b799ff06924fe5a7f67a1702fb85166c74d6a3812cd4a579f7b71c2314d"
+      "source": "roselletabuena/skills",
+      "sourceType": "github"
+    },
+    "fastapi": {
+      "commit": "5eec46469dff5dbe2645ef5a64a947b8b72f4355",
+      "computedHash": "c7352a891661cb363b34efb64ff6d5156dec150f3959f52d6582f054e1502cec",
+      "skillPath": "fastapi/.agents/skills/fastapi/SKILL.md",
+      "source": "fastapi/fastapi",
+      "sourceType": "github"
     },
     "git-atomic-commit": {
-      "source": "roselletabuena/skills",
-      "sourceType": "github",
+      "computedHash": "582867042af9ed1bc56b7fb29f147d043925405cac05584d28911e5bd1e2bbad",
       "skillPath": "plugins/git-workflows/skills/git-atomic-commit/SKILL.md",
-      "computedHash": "0f8076d9b66b9dcb7ee8ca5c7bba382e6836b357ee2763ab9183147e2ef97db2"
+      "source": "roselletabuena/skills",
+      "sourceType": "github"
     },
     "git-branch-cleanup": {
-      "source": "roselletabuena/skills",
-      "sourceType": "github",
+      "computedHash": "5afc47912dd3ee18e92cabb6b6da0219d98218e32762abd17e9cc21194dae943",
       "skillPath": "plugins/git-workflows/skills/git-branch-cleanup/SKILL.md",
-      "computedHash": "7294d76cb28d511fb94d688e4aedf2b5100d4e5ebc38e7ed980bc6bf7f69ea2b"
+      "source": "roselletabuena/skills",
+      "sourceType": "github"
     },
     "git-stacked-pr-rebase": {
-      "source": "roselletabuena/skills",
-      "sourceType": "github",
+      "computedHash": "ec0e69707dd7acf03b12aa2bed75ad78510f0a78ebe6c0a82f3d0af46339ed28",
       "skillPath": "plugins/git-workflows/skills/git-stacked-pr-rebase/SKILL.md",
-      "computedHash": "62722350302085f03bc4d0f563a1dca14fea25d77121f2d680d162d8cc676193"
+      "source": "roselletabuena/skills",
+      "sourceType": "github"
     },
     "grill-me": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
+      "computedHash": "ab1acb9fbd9eaee03da254abb8a8de228d1e7a07475fe959da4a5eefa34ea4b9",
       "skillPath": "skills/productivity/grill-me/SKILL.md",
-      "computedHash": "5e0c683385eafd83f106ac6c9d67dfbbfe5aa4b3fe65aad114eb1055a99c818f"
+      "source": "mattpocock/skills",
+      "sourceType": "github"
     },
     "grill-with-docs": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
+      "computedHash": "02e258f41d210f9b2e7cce9faf62b3c59e8fcebe5d2736369c3cd07d471324f8",
       "skillPath": "skills/engineering/grill-with-docs/SKILL.md",
-      "computedHash": "a610223c9796f755b603f15ec114849a4b38b9ba3006acfa9bdf3cc56dd44dad"
+      "source": "mattpocock/skills",
+      "sourceType": "github"
     },
     "jira-story-implementer": {
-      "source": "./local",
-      "sourceType": "local",
+      "computedHash": "",
       "skillPath": ".agents/skills/jira-story-implementer/SKILL.md",
-      "computedHash": "4b04d07b6c5a57040bdab51bfe6144281c71aea53c93beffa1a161ad81a332af"
+      "source": "./local",
+      "sourceType": "local"
+    },
+    "modern-python": {
+      "commit": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
+      "computedHash": "6f78e1948cc291dfc71672a87f83a02de3cec01545ed289312ce432d129ec00b",
+      "skillPath": "plugins/modern-python/skills/modern-python/SKILL.md",
+      "source": "trailofbits/skills",
+      "sourceType": "github"
+    },
+    "nextjs-app-router-patterns": {
+      "commit": "ff6f98527df6232608e6915b089f762b289b39d1",
+      "computedHash": "39b84480d3a62355fd1199173dc70b97efe1daf6dbfae560cc7b85e127934a98",
+      "skillPath": "plugins/frontend-mobile-development/skills/nextjs-app-router-patterns/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "python-testing-patterns": {
+      "commit": "ff6f98527df6232608e6915b089f762b289b39d1",
+      "computedHash": "8113c05a831d4872c9294b0df26a335c09af423ee2e23d8b9b6817b300d96796",
+      "skillPath": "plugins/python-development/skills/python-testing-patterns/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
     },
     "roadmap-planning": {
-      "source": "deanpeters/product-manager-skills",
-      "sourceType": "github",
+      "computedHash": "a6ea4975945cf53840077c7a1ce1daef4ec21fb2ffce80e97b12a996ae24faba",
       "skillPath": "skills/roadmap-planning/SKILL.md",
-      "computedHash": "06efdd8a75accd272aa56e168c7b35386014e2936676947e1475beddb4451eb8"
+      "source": "deanpeters/product-manager-skills",
+      "sourceType": "github"
     },
     "tdd": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
+      "computedHash": "e3e0f78ff1c2d52ffefa0378baa1e80e129d359288cf9a56f4e59afcd2aac86c",
       "skillPath": "skills/engineering/tdd/SKILL.md",
-      "computedHash": "535d1a6f3bd5bded8971e7e4ea76538907cbff6b6d32c39cf97b669869dcd383"
+      "source": "mattpocock/skills",
+      "sourceType": "github"
     },
     "user-story": {
-      "source": "deanpeters/product-manager-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/user-story/SKILL.md",
-      "computedHash": "f8c59eabc45c2db2ee865ef03a30362b4de09d0ce175cf9e8142426202557a36"
+      "source": "deanpeters/product-manager-skills",
+      "sourceType": "github"
     },
     "user-story-creator": {
-      "source": "roselletabuena/skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "plugins/agile-planning/skills/user-story-creator/SKILL.md",
-      "computedHash": "c60f137452043cb97a81b75aa7d042c52bc20bd0bd6a88bb27dee136a2429ab5"
+      "source": "roselletabuena/skills",
+      "sourceType": "github"
     },
     "user-story-splitting": {
-      "source": "deanpeters/product-manager-skills",
-      "sourceType": "github",
+      "computedHash": "524e51020604e8acb9d21a05ecb71b649ceabdc982f2b9c081fcfe076ca6470a",
       "skillPath": "skills/user-story-splitting/SKILL.md",
-      "computedHash": "fa074bdda1336ae30bdb186a86ef07770957d5166184b8196fe5b85a1c5b54d5"
+      "source": "deanpeters/product-manager-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5b2570ca07db182833ba721f0f2c4482370a91a2d4b494050c3388fb8efe6a05",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
