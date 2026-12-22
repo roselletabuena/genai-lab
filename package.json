@@ -19,6 +19,8 @@
     "test:go": "cd sandbox-runner && go test -v ./...",
     "test:agent": "pytest agent/tests -v",
     "lint:agent": "ruff check agent/",
+    "test:ai-services": "pytest ai_services/tests -v",
+    "lint:ai-services": "ruff check ai_services/",
     "build": "npm run build --workspaces --if-present",
     "ingress:tunnel": "bash scripts/ingress-cloudflared.sh",
     "ingress:gh": "bash scripts/ingress-gh-webhook.sh",

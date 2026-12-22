@@ -79,6 +79,23 @@ agent/build/
 *.egg-info/
 
 ########################################
+# PYTHON AI SERVICES (ai_services/)
+########################################
+ai_services/__pycache__/
+ai_services/**/*.py[cod]
+ai_services/*.pyc
+ai_services/.venv/
+ai_services/venv/
+ai_services/env/
+ai_services/.mypy_cache/
+ai_services/.pytest_cache/
+ai_services/.ruff_cache/
+ai_services/.coverage
+ai_services/coverage.xml
+ai_services/dist/
+ai_services/build/
+
+########################################
 # BACKEND (PYTHON + POETRY + SAM)
 ########################################
 # Python cache
