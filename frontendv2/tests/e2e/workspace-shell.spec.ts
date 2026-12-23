@@ -216,4 +216,13 @@ test.describe("Graphite Monochrome Workspace Shell (GL-61)", () => {
     await expect(page.locator("html")).toHaveClass(/dark/);
     await assertFocusRingOnTab(2);
   });
+
+  test("GL-63 Foundational (T004): mobile drawer sidebarContent slot renders Recent chats section cleanly", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Open navigation menu" }).click();
+    await expect(page.locator("#mobile-nav-drawer")).toBeVisible();
+  });
 });

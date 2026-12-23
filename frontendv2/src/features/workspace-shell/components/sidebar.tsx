@@ -3,17 +3,35 @@
 import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
 
+export interface WorkspaceSidebarRenderContext {
+  isCollapsed: boolean;
+  closeMobileDrawer: () => void;
+}
+
+export type WorkspaceSidebarSlot =
+  React.ReactNode | ((context: WorkspaceSidebarRenderContext) => React.ReactNode);
+
 export interface SidebarProps {
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   isMobileDrawerOpen: boolean;
   onCloseMobileDrawer: () => void;
-  sidebarContent?: React.ReactNode | ((context: { isCollapsed: boolean }) => React.ReactNode);
-  sidebarFooter?: React.ReactNode | ((context: { isCollapsed: boolean }) => React.ReactNode);
+  sidebarContent?: WorkspaceSidebarSlot;
+  sidebarFooter?: WorkspaceSidebarSlot;
 }
 
 const FOCUS_RING_CLASS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]";
+
+function resolveSidebarSlot(
+  slot: WorkspaceSidebarSlot | undefined,
+  context: WorkspaceSidebarRenderContext
+): React.ReactNode {
+  if (typeof slot === "function") {
+    return slot(context);
+  }
+  return slot;
+}
 
 export function Sidebar({
   isCollapsed,
@@ -24,6 +42,16 @@ export function Sidebar({
   sidebarFooter,
 }: SidebarProps) {
   const collapseLabel = isCollapsed ? "Expand sidebar" : "Collapse sidebar";
+
+  const desktopSlot = resolveSidebarSlot(sidebarContent, {
+    isCollapsed,
+    closeMobileDrawer: onCloseMobileDrawer,
+  });
+
+  const mobileSlot = resolveSidebarSlot(sidebarContent, {
+    isCollapsed: false,
+    closeMobileDrawer: onCloseMobileDrawer,
+  });
 
   return (
     <>
@@ -71,11 +99,11 @@ export function Sidebar({
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3" aria-label="Primary">
           {typeof sidebarContent === "function"
-            ? sidebarContent({ isCollapsed })
+            ? desktopSlot
             : !isCollapsed &&
-            (sidebarContent ?? (
-              <p className="px-2.5 text-sm text-[var(--fg-muted)]">Workspace ready</p>
-            ))}
+              (desktopSlot ?? (
+                <p className="px-2.5 text-sm text-[var(--fg-muted)]">Workspace ready</p>
+              ))}
         </nav>
 
         <div
@@ -85,7 +113,7 @@ export function Sidebar({
           ].join(" ")}
         >
           {typeof sidebarFooter === "function"
-            ? sidebarFooter({ isCollapsed })
+            ? sidebarFooter({ isCollapsed, closeMobileDrawer: onCloseMobileDrawer })
             : !isCollapsed && sidebarFooter}
           <ThemeToggle compact={isCollapsed} />
         </div>
@@ -127,17 +155,16 @@ export function Sidebar({
             </div>
 
             <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3" aria-label="Mobile primary">
-              {typeof sidebarContent === "function"
-                ? sidebarContent({ isCollapsed: false })
-                : (sidebarContent ?? (
-                  <p className="px-2.5 text-sm text-[var(--fg-muted)]">Workspace ready</p>
-                ))}
+              {mobileSlot ?? (
+                <p className="px-2.5 text-sm text-[var(--fg-muted)]">Workspace ready</p>
+              )}
             </nav>
 
             <div className="flex shrink-0 flex-col gap-3 border-t border-[var(--border-subtle)] p-3">
-              {typeof sidebarFooter === "function"
-                ? sidebarFooter({ isCollapsed: false })
-                : sidebarFooter}
+              {resolveSidebarSlot(sidebarFooter, {
+                isCollapsed: false,
+                closeMobileDrawer: onCloseMobileDrawer,
+              })}
               <ThemeToggle compact={false} />
             </div>
           </aside>
