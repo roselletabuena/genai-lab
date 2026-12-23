@@ -34,6 +34,7 @@ Validated via `PersistedChatMessageSchema` (Zod object; strips unknown propertie
 | `role`      | `ChatRole` | `"user" \| "assistant"`                         | Turn author                              |
 | `content`   | `string`   | Trimmed non-empty (`trim().min(1)`)             | Full message text preserved locally      |
 | `createdAt` | `number`   | Finite positive integer (`int().nonnegative()`) | Epoch milliseconds when turn was created |
+| `persona?`  | `PersonaId` | Optional; invalid values are dropped | Lens the turn was asked under (keeps per-turn labels after a reload) |
 
 ### `RuntimeChatMessage` (In-Memory UI Record)
 
@@ -45,6 +46,7 @@ Extends `PersistedChatMessage` with ephemeral UI-only fields that are **never** 
 | `role`         | `ChatRole`       | Yes               | `"user" \| "assistant"`                                    |
 | `content`      | `string`         | Yes               | Current text (accumulated chunks or final reply)           |
 | `createdAt`    | `number`         | Yes               | Epoch milliseconds                                         |
+| `persona?`     | `PersonaId`      | Yes               | Lens the turn was asked under                              |
 | `isStreaming?` | `boolean`        | **No (stripped)** | `true` while SSE `text_delta` chunks are actively arriving |
 | `error?`       | `string \| null` | **No (stripped)** | Inline delivery/stream error message (`GL-69` AC4)         |
 
@@ -93,6 +95,6 @@ Validated via `ChatStoreEnvelopeSchema`:
 ## 4. Validation & Transformation Invariants
 
 1. **Title Derivation (`deriveThreadTitle`)**: Collapses internal whitespace (`/\s+/g` → `" "`), trims leading/trailing whitespace, returns `"New conversation"` fallback only if empty, and truncates strings longer than `50` code points to `49` characters + `"…"`.
-2. **Transient Stripping (`toPersistedMessage` / `toPersistedThread`)**: Explicitly constructs `{ id, role, content, createdAt }`—omitting `isStreaming`, `error`, and any extraneous keys—and filters out incomplete/error-only placeholder messages whose trimmed `content` is empty.
+2. **Transient Stripping (`toPersistedMessage` / `toPersistedThread`)**: Explicitly constructs `{ id, role, content, createdAt, persona? }`—omitting `isStreaming`, `error`, and any extraneous keys—and filters out incomplete/error-only placeholder messages whose trimmed `content` is empty.
 3. **20-Thread Invariant**: Both `readChatStore` (defensive clamp if `localStorage` was manually edited to >20 items) and `upsertStoredThread` enforce `threads.length <= 20` sorted by `updatedAt` descending.
 4. **8-Message Window Invariant**: `buildOutgoingHistory` never mutates source messages, excludes any message with `isStreaming === true`, `Boolean(error)`, or empty trimmed `content`, preserves chronological order (oldest → newest among the trailing 8), and slices `content` to `1,000` characters if needed.

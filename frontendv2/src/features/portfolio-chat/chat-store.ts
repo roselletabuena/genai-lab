@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PersonaId } from "./lens-config";
 
 export const CHAT_STORE_STORAGE_KEY = "roselle-chat-store" as const;
 export const CHAT_STORE_VERSION = 1 as const;
@@ -7,7 +8,7 @@ export const MAX_HISTORY_MESSAGES = 8 as const;
 export const MAX_HISTORY_TURN_CHARS = 1000 as const;
 export const MAX_THREAD_TITLE_CHARS = 50 as const;
 
-export type PersonaId = "recruiter" | "developer" | "client";
+export type { PersonaId };
 export type ChatRole = "user" | "assistant";
 
 export const PersonaIdSchema = z.enum(["recruiter", "developer", "client"]);
@@ -18,6 +19,8 @@ export const PersistedChatMessageSchema = z.object({
   role: ChatRoleSchema,
   content: z.string().trim().min(1),
   createdAt: z.number().int().nonnegative(),
+  // Lens the turn was asked under; absent on threads saved before it was recorded.
+  persona: PersonaIdSchema.optional().catch(undefined),
 });
 
 export type PersistedChatMessage = z.infer<typeof PersistedChatMessageSchema>;
@@ -151,6 +154,7 @@ export function toPersistedMessage(message: RuntimeChatMessage): PersistedChatMe
     role: message.role,
     content: message.content,
     createdAt: message.createdAt,
+    ...(message.persona ? { persona: message.persona } : {}),
   };
 }
 
