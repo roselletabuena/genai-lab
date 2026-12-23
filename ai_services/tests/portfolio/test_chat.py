@@ -56,9 +56,9 @@ async def test_chat_streams_text_deltas_and_done_frame() -> None:
             raw_body = (await response.aread()).decode("utf-8")
 
     frames = _parse_sse_frames(raw_body)
-    assert len(frames) >= 2
-    assert all(frame["type"] == "text_delta" for frame in frames[:-1])
-    assert all(isinstance(frame["delta"], str) and frame["delta"] for frame in frames[:-1])
+    deltas = [frame for frame in frames if frame["type"] == "text_delta"]
+    assert deltas
+    assert all(isinstance(frame["delta"], str) and frame["delta"] for frame in deltas)
     assert frames[-1] == {"type": "done"}
     assert sum(1 for frame in frames if frame["type"] == "done") == 1
 
@@ -283,3 +283,105 @@ async def test_chat_emits_error_event_on_unexpected_mid_stream_exception() -> No
     assert frames[1]["type"] == "error"
     assert "boom secret detail" not in frames[1]["message"]
     assert all(frame["type"] != "done" for frame in frames)
+
+
+# ---------------------------------------------------------------------------
+# GL-64: ui_block and follow_ups frames
+# ---------------------------------------------------------------------------
+
+PERSONAS = ("recruiter", "developer", "client")
+SEARCH = "Explain your enterprise search architecture."
+EXPERIENCE = "Tell me about your professional experience."
+PROJECTS = "Show me your most interesting AI projects."
+EXPECTED_BLOCKS = {
+    SEARCH: {
+        "recruiter": ["architecture_diagram", "tradeoff_matrix", "skills_certs"],
+        "developer": ["architecture_diagram", "tradeoff_matrix", "code_snippet"],
+        "client": ["architecture_diagram", "tradeoff_matrix", "impact_metrics"],
+    },
+    EXPERIENCE: {
+        "recruiter": ["impact_metrics", "experience_timeline", "skills_certs"],
+        "developer": ["experience_timeline", "skills_certs"],
+        "client": ["impact_metrics", "experience_timeline"],
+    },
+    PROJECTS: {
+        "recruiter": ["project_cards", "skills_certs"],
+        "developer": ["project_cards", "architecture_diagram", "code_snippet"],
+        "client": ["project_cards", "impact_metrics"],
+    },
+}
+
+
+async def _ask(message: str, persona: str) -> list[dict[str, Any]]:
+    async with _make_client() as client:
+        response = await client.post("/api/chat", json={"message": message, "persona": persona})
+    assert response.status_code == 200
+    return _parse_sse_frames(response.text)
+
+
+def _block_types(frames: list[dict[str, Any]]) -> list[str]:
+    return [frame["block"]["type"] for frame in frames if frame["type"] == "ui_block"]
+
+
+@pytest.mark.parametrize("persona", PERSONAS)
+@pytest.mark.parametrize("message", [SEARCH, EXPERIENCE, PROJECTS])
+async def test_stream_orders_frames_and_selects_blocks_per_lens(message: str, persona: str) -> None:
+    frames = await _ask(message, persona)
+
+    types = [frame["type"] for frame in frames]
+    text_count = types.count("text_delta")
+    expected = EXPECTED_BLOCKS[message][persona]
+    assert text_count >= 1
+    assert types == ["text_delta"] * text_count + ["ui_block"] * len(expected) + [
+        "follow_ups",
+        "done",
+    ]
+    assert _block_types(frames) == expected
+    prompts = frames[-2]["prompts"]
+    assert 1 <= len(prompts) <= 4
+    assert all(prompts)
+
+
+@pytest.mark.parametrize("message", [SEARCH, EXPERIENCE, PROJECTS])
+async def test_prose_differs_between_lenses(message: str) -> None:
+    replies = set()
+    for persona in PERSONAS:
+        frames = await _ask(message, persona)
+        replies.add("".join(f["delta"] for f in frames if f["type"] == "text_delta"))
+
+    assert len(replies) == 3
+
+
+@pytest.mark.parametrize(
+    ("message", "expected_first_block"),
+    [
+        ("Career experience with enterprise search projects", "architecture_diagram"),
+        ("Which projects shaped your career?", "impact_metrics"),
+        ("What is the weather?", "skills_certs"),
+        ("How do you store average values?", "skills_certs"),
+    ],
+)
+async def test_topic_precedence_and_fallback(message: str, expected_first_block: str) -> None:
+    frames = await _ask(message, "recruiter")
+
+    assert _block_types(frames)[0] == expected_first_block
+
+
+async def test_block_ids_are_unique_across_replies() -> None:
+    ids = [
+        frame["block"]["id"]
+        for _ in range(2)
+        for frame in await _ask(SEARCH, "developer")
+        if frame["type"] == "ui_block"
+    ]
+
+    assert len(ids) == len(set(ids))
+
+
+async def test_placeholder_values_stay_marked() -> None:
+    frames = await _ask(EXPERIENCE, "recruiter")
+    blocks = {f["block"]["type"]: f["block"] for f in frames if f["type"] == "ui_block"}
+
+    assert any(m.get("isPlaceholder") for m in blocks["impact_metrics"]["metrics"])
+    assert all("Placeholder" in r["company"] for r in blocks["experience_timeline"]["roles"])
+    assert all("Placeholder" in c["year"] for c in blocks["skills_certs"]["certifications"])

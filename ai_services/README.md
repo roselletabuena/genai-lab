@@ -54,3 +54,9 @@ ai_services/.venv/Scripts/pytest.exe ai_services/tests -v
 # Run ruff linter
 ai_services/.venv/Scripts/ruff.exe check ai_services/
 ```
+
+---
+
+## Chat Stream Frames
+
+`POST /api/chat` streams `text_delta` frames, then `ui_block` frames, one `follow_ups` frame, and `done`. Blocks are validated against the union in `portfolio/blocks.py`; a malformed block is dropped and logged. Block content lives in `portfolio/services/portfolio_data.json`, copied from `frontend/lib/mockup/` and still containing placeholder values. Full contract: `specs/008-adaptive-ui-blocks-sse/contracts/api.md`.
