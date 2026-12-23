@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Sidebar } from "./sidebar";
+import { Sidebar, type WorkspaceSidebarSlot } from "./sidebar";
 import { WorkspaceHeader } from "./workspace-header";
 
 export interface WorkspaceShellProps {
   children: React.ReactNode;
   headerContent?: React.ReactNode;
-  sidebarContent?: React.ReactNode | ((context: { isCollapsed: boolean }) => React.ReactNode);
-  sidebarFooter?: React.ReactNode | ((context: { isCollapsed: boolean }) => React.ReactNode);
+  sidebarContent?: WorkspaceSidebarSlot;
+  sidebarFooter?: WorkspaceSidebarSlot;
 }
 
 export function WorkspaceShell({
