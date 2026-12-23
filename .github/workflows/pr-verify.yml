@@ -61,6 +61,9 @@ jobs:
       - name: Verify knowledge graph
         run: npm run graph:verify
 
+      - name: Check agent skill pointers
+        run: npm run agents:check
+
       - name: Run unit and integration tests
         run: npm test
 
