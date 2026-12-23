@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.next/
+out/
+coverage/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+.worktrees/
+playwright-report/
+test-results/
+graphify-out/
+.agents/knowledge-graph/
