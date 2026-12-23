@@ -12,3 +12,8 @@ extensions/*/local-config.yml
 # Execution consent is stored separately in the user's local trust registry.
 integrations/packages/
 integrations/packages.json
+integrations/.cache/
+
+# Ephemeral PR description payload and workflow installer lockfile.
+pr-body.md
+.workflow-install.lock
