@@ -1,0 +1,94 @@
+schema_version: "1.0"
+workflow:
+  id: "speckit-workflow"
+  name: "Automated Jira Spec-Kit Pipeline"
+  version: "1.1.0"
+  author: "genai-lab"
+  description: "Runs worktree check → specify → clarify (always recommendation) → spec readiness gate (Status: Ready) → plan → tasks → analyze (+ remediation gate) → implement → verify"
+
+requires:
+  speckit_version: ">=0.9.0"
+  integrations:
+    any:
+      - "agy"
+      - "claude"
+      - "copilot"
+      - "gemini"
+      - "opencode"
+
+inputs:
+  jira_ticket:
+    type: string
+    required: true
+    prompt: "Jira ticket key or URL (e.g. GL-63 or https://the-three-devsketeers.atlassian.net/browse/GL-63)"
+  integration:
+    type: string
+    default: "auto"
+    prompt: "Integration to use ('auto' uses the project's initialized integration)"
+
+steps:
+  # Run inside a feature branch / isolated worktree (Constitution §II).
+  - id: verify-worktree-branch
+    type: shell
+    strict: true
+    run: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "$b = (git branch --show-current).Trim(); if (-not $b -or $b -in @(''main'',''master'')) { [Console]::Error.WriteLine(''ERROR: Refusing to run on '' + $(if ($b) { $b } else { ''detached HEAD'' }) + ''. Create and cd into an isolated .worktrees/<JIRA-KEY>-<slug> feature branch first (Constitution Principle II).''); exit 1 }"'
+
+  - id: specify
+    command: speckit.specify
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "Ingest Jira ticket {{ inputs.jira_ticket }} via twg (transitioning To Do -> In Progress if applicable) and generate spec.md (initial Status: Draft) and checklists/requirements.md without pausing for interactive user input."
+
+  - id: clarify
+    command: speckit.clarify
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "Auto-clarification mode for {{ inputs.jira_ticket }}: do NOT pause for interactive user answers. For every clarification question (up to 5), always select and apply the Recommended / Suggested option automatically, record Q&A in ## Clarifications, and re-validate checklists/requirements.md."
+
+  - id: verify-spec-ready
+    type: shell
+    strict: true
+    output_format: json
+    run: "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/speckit-workflow/scripts/check-spec-readiness.ps1 -Promote -Json"
+
+  - id: plan
+    command: speckit.plan
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "Query Graphify knowledge graph for impacted modules and generate implementation plan and Phase 0/1 design artifacts for {{ inputs.jira_ticket }} (requires spec.md Status: Ready)."
+
+  - id: tasks
+    command: speckit.tasks
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "Generate dependency-ordered TDD tasks.md for {{ inputs.jira_ticket }} complying with Constitution Principle I (failing seam tests before implementation tasks)."
+
+  - id: analyze
+    command: speckit.analyze
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "Audit cross-artifact consistency across spec.md, plan.md, tasks.md, and constitution.md for {{ inputs.jira_ticket }} before implementation."
+
+  - id: remediate-analysis
+    type: prompt
+    integration: "{{ inputs.integration }}"
+    timeout: 600
+    prompt: "Review the cross-artifact analysis across the active feature's spec.md, plan.md, tasks.md, and .specify/memory/constitution.md for {{ inputs.jira_ticket }}. Apply up to 2 targeted remediation passes to resolve any CRITICAL or HIGH findings without weakening constitution.md. If any CRITICAL finding remains unresolved after 2 passes, output the blocking findings and exit non-zero."
+
+  - id: reverify-spec-ready
+    type: shell
+    strict: true
+    output_format: json
+    run: "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/speckit-workflow/scripts/check-spec-readiness.ps1 -Json"
+
+  - id: implement
+    command: speckit.implement
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "Execute all tasks in tasks.md for {{ inputs.jira_ticket }} following Red-Green-Refactor TDD."
+
+  - id: verify-quality-gates
+    type: shell
+    strict: true
+    timeout: 900
+    run: "npm run graph:generate && npm run verify && npm test"
