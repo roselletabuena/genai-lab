@@ -97,8 +97,7 @@ async def test_chat_replies_differ_by_persona() -> None:
 
 async def test_chat_accepts_history_up_to_20_turns_and_1000_char_message() -> None:
     history = [
-        {"role": "user" if i % 2 == 0 else "assistant", "content": f"Turn {i}"}
-        for i in range(20)
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"Turn {i}"} for i in range(20)
     ]
     async with _make_client() as client:
         response = await client.post(
