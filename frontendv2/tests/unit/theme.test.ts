@@ -67,6 +67,6 @@ describe("theme helpers", () => {
     assert.ok(script.includes(THEME_STORAGE_KEY));
     assert.ok(script.includes("try{"));
     assert.ok(script.includes("catch("));
-    assert.ok(script.includes("classList.add(\"dark\")"));
+    assert.ok(script.includes('classList.add("dark")'));
   });
 });
