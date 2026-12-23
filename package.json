@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "postinstall": "npm run build --workspace=@genai-lab/contracts",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run graph:verify",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run graph:verify && npm run agents:check",
     "format:check": "npm run format:check --workspaces --if-present",
     "format": "npm run format --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
@@ -26,6 +26,8 @@
     "ingress:gh": "bash scripts/ingress-gh-webhook.sh",
     "stack:start": "bash scripts/start-local-stack.sh",
     "stack:check": "bash scripts/start-local-stack.sh --check-only",
+    "agents:sync": "node scripts/sync-agent-skills.mjs",
+    "agents:check": "node scripts/sync-agent-skills.mjs --check",
     "graph:generate": "node scripts/generate-knowledge-graph.mjs",
     "graph:query": "node scripts/query-knowledge-graph.mjs",
     "graph:verify": "node scripts/verify-knowledge-graph.mjs"

@@ -81,6 +81,14 @@ graph TD
 
 ---
 
+### 2.1 Shared Agent Configuration (Antigravity & Claude Code)
+
+- Put shared guidance in `AGENTS.md`, rules in `.agents/rules/` and skills in `.agents/skills/`.
+- `CLAUDE.md` files only import the shared files for Claude Code. Import each new always-on rule in the root `CLAUDE.md`.
+- `.claude/skills/` is generated. After adding, renaming, removing or re-describing a skill, run `npm run agents:sync`; `npm run verify` fails while it is out of date.
+
+---
+
 ## 3. Standard Development Commands
 
 ### 3.1 Repository Root Commands (Monorepo Workspaces)
