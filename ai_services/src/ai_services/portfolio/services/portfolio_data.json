@@ -1,0 +1,440 @@
+{
+  "experienceRoles": [
+    {
+      "id": "role-senior-cloud-ai",
+      "role": "Senior Software Engineer — Cloud & Applied AI",
+      "company": "Enterprise SaaS Platform (Mock Placeholder)",
+      "period": "2023 — Present",
+      "location": "Remote",
+      "summary": "Leading architecture and delivery for internal GenAI workflows, enterprise search modernization, and serverless AWS platform services.",
+      "highlights": [
+        "Architected an enterprise hybrid search and RAG assistant powered by Amazon Bedrock, combining lexical BM25 and dense vector retrieval with strict document-level access control.",
+        "Designed and executed a phased migration of legacy monolithic API endpoints to AWS Lambda and API Gateway, cutting idle compute overhead and simplifying deployment pipelines.",
+        "Built Model Context Protocol (MCP) automation tooling to connect developer workflows across Jira, GitHub, and internal runbooks."
+      ],
+      "technologies": [
+        "TypeScript",
+        "AWS Lambda",
+        "Amazon Bedrock",
+        "OpenSearch",
+        "DynamoDB",
+        "Fastify",
+        "Next.js"
+      ]
+    },
+    {
+      "id": "role-fullstack-aws",
+      "role": "Software Engineer — Full-Stack & Serverless",
+      "company": "Cloud Product Engineering Team (Mock Placeholder)",
+      "period": "2021 — 2023",
+      "location": "Manila / Hybrid",
+      "summary": "Built customer-facing web applications, event-driven backend APIs, and infrastructure-as-code templates for multi-tenant AWS workloads.",
+      "highlights": [
+        "Delivered high-throughput REST and SSE services in Node.js/TypeScript backed by DynamoDB, SQS, and S3 with automated SAM deployments.",
+        "Established shared contract packages and automated quality gates (strict TypeScript, integration testing, and LocalStack emulation) across frontend and backend squads.",
+        "Partnered with product and design to ship responsive self-service dashboards and search experiences."
+      ],
+      "technologies": [
+        "Node.js",
+        "React",
+        "AWS SAM",
+        "SQS",
+        "S3",
+        "PostgreSQL",
+        "Terraform"
+      ]
+    },
+    {
+      "id": "role-swe",
+      "role": "Software Engineer",
+      "company": "Digital Solutions Consultancy (Mock Placeholder)",
+      "period": "2019 — 2021",
+      "location": "Manila",
+      "summary": "Developed full-stack web applications and API integrations for enterprise clients undergoing cloud adoption.",
+      "highlights": [
+        "Modernized legacy web portals into component-driven TypeScript frontends with measurable improvements in page load and maintainability.",
+        "Implemented CI/CD pipelines and automated smoke test suites reducing manual release friction."
+      ],
+      "technologies": [
+        "TypeScript",
+        "React",
+        "Node.js",
+        "Docker",
+        "AWS EC2",
+        "GitHub Actions"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "proj-conversational-portfolio",
+      "name": "api.roselle.dev — Adaptive AI Portfolio",
+      "tagline": "Schema-driven conversational portfolio with persona-adaptive UI rendering",
+      "description": "An AI-first software engineering portfolio where an LLM orchestrator selects typed React UI blocks (timelines, architecture diagrams, trade-off matrices) instead of generating raw HTML.",
+      "category": "GenAI",
+      "stack": [
+        "Next.js 16",
+        "React 19",
+        "TypeScript",
+        "Amazon Bedrock",
+        "Fastify",
+        "Tailwind v4"
+      ],
+      "status": "Phase 1 Interactive Mockup",
+      "githubUrl": "https://github.com/roselletabuena",
+      "demoLabel": "You are exploring it",
+      "architectureSummary": "Next.js UI → SSE Stream → Bedrock Converse Tool-Use → Typed Block Registry"
+    },
+    {
+      "id": "proj-enterprise-search",
+      "name": "Enterprise Hybrid Search & RAG Platform",
+      "tagline": "Permission-aware semantic + lexical search across internal knowledge bases",
+      "description": "Combines OpenSearch BM25 keyword precision with Bedrock Titan embeddings and Reciprocal Rank Fusion, enforcing document ACLs before chunk synthesis.",
+      "category": "Search",
+      "stack": [
+        "Amazon Bedrock",
+        "OpenSearch",
+        "AWS Lambda",
+        "Step Functions",
+        "DynamoDB"
+      ],
+      "status": "Production Case Study",
+      "githubUrl": "https://github.com/roselletabuena",
+      "architectureSummary": "S3 Ingestion → Chunk/Embed Pipeline → Hybrid OpenSearch → Bedrock Rerank & Cite"
+    },
+    {
+      "id": "proj-mcp-automation",
+      "name": "MCP Engineering Automation Suite",
+      "tagline": "Model Context Protocol servers linking issue trackers, PRs, and runbooks",
+      "description": "A collection of typed MCP tools and workflow guards that automate Jira story context extraction, branch hygiene, and repository AST graph queries for AI coding agents.",
+      "category": "Automation",
+      "stack": [
+        "TypeScript",
+        "MCP SDK",
+        "Node.js",
+        "Graphify AST",
+        "GitHub CLI"
+      ],
+      "status": "Active Experiment",
+      "githubUrl": "https://github.com/roselletabuena",
+      "architectureSummary": "IDE Agent ↔ MCP Server (Stdio/HTTP) ↔ Policy Guardrails ↔ External APIs"
+    },
+    {
+      "id": "proj-lambda-migration",
+      "name": "Zero-Downtime AWS Lambda Migration Kit",
+      "tagline": "Strangler-fig migration blueprint for legacy Node.js services to AWS Serverless",
+      "description": "Adapter layer using Fastify + @fastify/aws-lambda with dual-run traffic shadowing, DynamoDB rate limiting, and LocalStack parity for local verification.",
+      "category": "Cloud & AWS",
+      "stack": [
+        "AWS Lambda",
+        "API Gateway",
+        "AWS SAM",
+        "Fastify 5",
+        "LocalStack"
+      ],
+      "status": "Production Pattern",
+      "githubUrl": "https://github.com/roselletabuena",
+      "architectureSummary": "API Gateway Canary → Legacy Compute / Lambda Adapter → Shared Contracts"
+    }
+  ],
+  "skillGroups": [
+    {
+      "category": "Cloud & Serverless (AWS)",
+      "items": [
+        {
+          "name": "AWS Lambda & API Gateway",
+          "level": "Core"
+        },
+        {
+          "name": "Amazon Bedrock",
+          "level": "Core"
+        },
+        {
+          "name": "DynamoDB & S3",
+          "level": "Core"
+        },
+        {
+          "name": "AWS SAM / IaC",
+          "level": "Production"
+        },
+        {
+          "name": "OpenSearch & SQS",
+          "level": "Production"
+        }
+      ]
+    },
+    {
+      "category": "Applied AI & Search",
+      "items": [
+        {
+          "name": "RAG & Hybrid Retrieval",
+          "level": "Core"
+        },
+        {
+          "name": "Structured Outputs / Tool Use",
+          "level": "Core"
+        },
+        {
+          "name": "MCP Server Development",
+          "level": "Core"
+        },
+        {
+          "name": "Prompt Evaluation & Guardrails",
+          "level": "Production"
+        }
+      ]
+    },
+    {
+      "category": "Full-Stack Engineering",
+      "items": [
+        {
+          "name": "TypeScript (Strict)",
+          "level": "Core"
+        },
+        {
+          "name": "Node.js & Fastify",
+          "level": "Core"
+        },
+        {
+          "name": "Next.js & React",
+          "level": "Core"
+        },
+        {
+          "name": "Go (Tooling / Runners)",
+          "level": "Exploring"
+        }
+      ]
+    }
+  ],
+  "certifications": [
+    {
+      "name": "AWS Certified Solutions Architect — Associate",
+      "issuer": "Amazon Web Services",
+      "year": "Active (Placeholder)",
+      "badgeCode": "SAA-C03"
+    },
+    {
+      "name": "AWS Certified Developer — Associate",
+      "issuer": "Amazon Web Services",
+      "year": "Active (Placeholder)",
+      "badgeCode": "DVA-C02"
+    },
+    {
+      "name": "AWS Certified AI Practitioner",
+      "issuer": "Amazon Web Services",
+      "year": "Active (Placeholder)",
+      "badgeCode": "AIF-C01"
+    }
+  ],
+  "searchDiagram": {
+    "title": "Enterprise Hybrid Search & RAG Architecture",
+    "subtitle": "Permission-aware retrieval combining BM25 lexical matching + Bedrock semantic vectors",
+    "nodes": [
+      {
+        "id": "n1",
+        "label": "Web Client",
+        "sublabel": "Next.js + SSE",
+        "layer": "client"
+      },
+      {
+        "id": "n2",
+        "label": "API Gateway",
+        "sublabel": "Auth + Rate Limit",
+        "layer": "edge"
+      },
+      {
+        "id": "n3",
+        "label": "Search Orchestrator",
+        "sublabel": "AWS Lambda (Fastify)",
+        "layer": "compute"
+      },
+      {
+        "id": "n4",
+        "label": "OpenSearch Hybrid",
+        "sublabel": "BM25 + k-NN + ACL",
+        "layer": "data"
+      },
+      {
+        "id": "n5",
+        "label": "Amazon Bedrock",
+        "sublabel": "Rerank + Synthesis",
+        "layer": "ai"
+      }
+    ],
+    "flowSteps": [
+      {
+        "step": 1,
+        "title": "Query Normalization & Identity Resolution",
+        "detail": "Incoming query is authenticated at API Gateway; caller group claims are extracted to build a mandatory OpenSearch ACL pre-filter."
+      },
+      {
+        "step": 2,
+        "title": "Parallel Hybrid Retrieval",
+        "detail": "Lambda executes BM25 lexical search (for exact IDs, SKUs, and error codes) alongside dense k-NN vector search generated via Bedrock embeddings."
+      },
+      {
+        "step": 3,
+        "title": "Reciprocal Rank Fusion & Reranking",
+        "detail": "Top candidates from both branches are merged with RRF and trimmed to a strict token budget before entering model context."
+      },
+      {
+        "step": 4,
+        "title": "Grounded Streaming Synthesis",
+        "detail": "Amazon Bedrock streams a concise answer with inline source citations back through SSE, while DynamoDB records latency and token usage."
+      }
+    ],
+    "scalabilityNotes": [
+      "Ingestion runs asynchronously via S3 events → SQS → Lambda chunking workers, isolating indexing spikes from query latency.",
+      "ACL filtering happens inside the OpenSearch query filter clause—never post-generation—preventing cross-tenant data leakage.",
+      "Semantic cache in DynamoDB short-circuits repeated high-frequency internal queries."
+    ]
+  },
+  "searchTradeoffs": {
+    "title": "Key Architectural Trade-offs",
+    "chosenHeader": "Chosen Approach",
+    "alternativeHeader": "Alternative Considered",
+    "rows": [
+      {
+        "dimension": "Retrieval Strategy",
+        "chosen": "Hybrid BM25 + Vector (RRF)",
+        "alternative": "Pure Dense Vector Search",
+        "rationale": "Pure vectors missed exact ticket IDs, API keys, and error codes. Hybrid retrieval improved exact-match precision while keeping semantic recall."
+      },
+      {
+        "dimension": "Access Control",
+        "chosen": "Pre-retrieval ACL filter in index",
+        "alternative": "Post-retrieval filtering in app",
+        "rationale": "Pre-filtering guarantees unauthorized chunks never enter the LLM prompt and keeps top-K result counts consistent."
+      },
+      {
+        "dimension": "Compute Layer",
+        "chosen": "AWS Lambda + Provisioned Concurrency (hot path)",
+        "alternative": "Always-on ECS Fargate cluster",
+        "rationale": "Matches bursty enterprise search traffic with lower idle cost; provisioned concurrency absorbs morning peak cold starts."
+      },
+      {
+        "dimension": "Response Format",
+        "chosen": "Typed JSON blocks + Markdown stream",
+        "alternative": "Unstructured plain-text completion",
+        "rationale": "Structured citations and UI blocks make verification faster for engineers and reduce UI parsing fragility."
+      }
+    ]
+  },
+  "portfolioDiagram": {
+    "title": "Adaptive AI Portfolio Runtime (Target Phase 2 Architecture)",
+    "subtitle": "How structured UI blocks will stream from Amazon Bedrock in production",
+    "nodes": [
+      {
+        "id": "p1",
+        "label": "Next.js 16 UI",
+        "sublabel": "Persona + Block Registry",
+        "layer": "client"
+      },
+      {
+        "id": "p2",
+        "label": "Fastify 5 API",
+        "sublabel": "AWS Lambda SSE",
+        "layer": "compute"
+      },
+      {
+        "id": "p3",
+        "label": "Amazon Bedrock",
+        "sublabel": "Converse + Tool Use",
+        "layer": "ai"
+      },
+      {
+        "id": "p4",
+        "label": "DynamoDB",
+        "sublabel": "Usage Cap + Cache",
+        "layer": "data"
+      }
+    ],
+    "flowSteps": [
+      {
+        "step": 1,
+        "title": "Persona-Scoped System Context",
+        "detail": "Client sends visitor lens (Recruiter / Developer / Client) and conversation turn."
+      },
+      {
+        "step": 2,
+        "title": "Bedrock Tool Selection",
+        "detail": "Model streams concise prose while invoking structured UI tools (timeline, diagram, matrix)."
+      },
+      {
+        "step": 3,
+        "title": "Schema Validation & Hydration",
+        "detail": "Frontend validates incoming JSON blocks and mounts matching React components cleanly."
+      }
+    ]
+  },
+  "codeSnippet": {
+    "title": "Schema-Driven Adaptive UI Registry Pattern",
+    "language": "typescript",
+    "filename": "lib/adaptive/blockRegistry.ts",
+    "caption": "The LLM emits a typed discriminated union payload; React maps each block safely without ever evaluating raw HTML.",
+    "code": "type UIBlock =\n  | { type: \"experience_timeline\"; roles: TimelineRole[] }\n  | { type: \"architecture_diagram\"; nodes: ArchNode[]; flowSteps: FlowStep[] }\n  | { type: \"tradeoff_matrix\"; rows: TradeoffRow[] }\n  | { type: \"project_cards\"; projects: ProjectCardItem[] };\n\nexport function renderAdaptiveBlock(block: UIBlock) {\n  switch (block.type) {\n    case \"experience_timeline\":\n      return <ExperienceTimelineBlock data={block} />;\n    case \"architecture_diagram\":\n      return <ArchitectureDiagramBlock data={block} />;\n    case \"tradeoff_matrix\":\n      return <TradeoffMatrixBlock data={block} />;\n    case \"project_cards\":\n      return <ProjectCardsBlock data={block} />;\n  }\n}"
+  },
+  "experienceMetrics": {
+    "title": "Career Impact Summary",
+    "footnote": "* Placeholder stats; verified metrics are not wired in yet.",
+    "metrics": [
+      {
+        "label": "Experience",
+        "value": "5+ yrs",
+        "detail": "Full-stack TypeScript, AWS Cloud & Applied AI",
+        "isPlaceholder": true
+      },
+      {
+        "label": "Lambda Migration",
+        "value": "~40%*",
+        "detail": "Estimated idle compute reduction on bursty APIs",
+        "isPlaceholder": true
+      },
+      {
+        "label": "Search Relevance",
+        "value": "Hybrid RAG",
+        "detail": "BM25 + vector retrieval with pre-query ACL enforcement"
+      },
+      {
+        "label": "AI Tooling",
+        "value": "Bedrock + MCP",
+        "detail": "Structured streaming UI & automated engineering workflows"
+      }
+    ]
+  },
+  "projectMetrics": {
+    "title": "Business Problems Addressed",
+    "metrics": [
+      {
+        "label": "Knowledge search",
+        "value": "Cited answers",
+        "detail": "Permission-aware search across internal documentation"
+      },
+      {
+        "label": "Cloud cost",
+        "value": "Serverless",
+        "detail": "Phased migration that cuts idle compute overhead"
+      },
+      {
+        "label": "Team workflow",
+        "value": "Automation",
+        "detail": "MCP tooling linking issue trackers, pull requests, and runbooks"
+      }
+    ]
+  },
+  "searchMetrics": {
+    "title": "What This Protects",
+    "metrics": [
+      {
+        "label": "Access control",
+        "value": "Before answering",
+        "detail": "Document permissions are enforced before content reaches the model"
+      },
+      {
+        "label": "Trust",
+        "value": "Cited answers",
+        "detail": "Answers link back to the source documents"
+      }
+    ]
+  }
+}

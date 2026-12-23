@@ -1,11 +1,17 @@
 """Adaptive UI block contract and emission guard tests (GL-64)."""
 
+import json
 import logging
 from typing import Any
+from unittest.mock import patch
 
+import httpx
 import pytest
+from starlette.requests import Request
 
 from ai_services.portfolio.blocks import validate_block
+from ai_services.portfolio.main import create_app
+from ai_services.portfolio.services.chat_stream import ReplyPlan
 
 VALID_BLOCKS: list[dict[str, Any]] = [
     {
@@ -110,3 +116,49 @@ def test_rejected_block_is_logged_without_its_content(caplog: pytest.LogCaptureF
     assert "code_snippet" in caplog.text
     assert "98765" not in caplog.text
     assert "secret" not in caplog.text
+
+
+async def _post(plan: ReplyPlan) -> tuple[int, list[dict[str, Any]]]:
+    transport = httpx.ASGITransport(app=create_app())
+    with patch("ai_services.portfolio.routers.chat.plan_reply", return_value=plan):
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            response = await client.post(
+                "/api/chat", json={"message": "Hello", "persona": "developer"}
+            )
+    frames = [json.loads(f[len("data: ") :]) for f in response.text.split("\n\n") if f]
+    return response.status_code, frames
+
+
+@pytest.mark.parametrize(
+    ("blocks", "expected_ids"),
+    [
+        ((MALFORMED_BLOCKS[0], VALID_BLOCKS[6], MALFORMED_BLOCKS[2]), ["b7"]),
+        ((MALFORMED_BLOCKS[0],), []),
+    ],
+)
+async def test_stream_drops_bad_blocks_and_still_finishes(
+    blocks: tuple[Any, ...], expected_ids: list[str]
+) -> None:
+    status, frames = await _post(ReplyPlan(chunks=("prose",), blocks=blocks, follow_ups=("Next?",)))
+
+    assert status == 200
+    assert [f["block"]["id"] for f in frames if f["type"] == "ui_block"] == expected_ids
+    assert frames[0] == {"type": "text_delta", "delta": "prose"}
+    assert frames[-2:] == [{"type": "follow_ups", "prompts": ["Next?"]}, {"type": "done"}]
+
+
+async def test_disconnect_during_blocks_stops_quietly(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.ERROR)
+    calls = 0
+
+    async def fake_is_disconnected(self: Request) -> bool:
+        nonlocal calls
+        calls += 1
+        return calls >= 3
+
+    plan = ReplyPlan(chunks=("prose",), blocks=tuple(VALID_BLOCKS), follow_ups=("Next?",))
+    with patch.object(Request, "is_disconnected", fake_is_disconnected):
+        _, frames = await _post(plan)
+
+    assert [f["type"] for f in frames] == ["text_delta", "ui_block"]
+    assert caplog.records == []

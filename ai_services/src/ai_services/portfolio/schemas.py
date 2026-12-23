@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from ai_services.portfolio.blocks import UIBlock
+
 Persona = Literal["recruiter", "developer", "client"]
 MessageRole = Literal["user", "assistant"]
 
@@ -46,6 +48,20 @@ class TextDeltaEvent(BaseModel):
     delta: str = Field(..., min_length=1)
 
 
+class UIBlockEvent(BaseModel):
+    """One validated Adaptive UI block."""
+
+    type: Literal["ui_block"] = "ui_block"
+    block: UIBlock
+
+
+class FollowUpsEvent(BaseModel):
+    """Suggested next prompts, sent once before `done`."""
+
+    type: Literal["follow_ups"] = "follow_ups"
+    prompts: list[Annotated[str, Field(min_length=1)]] = Field(..., min_length=1, max_length=4)
+
+
 class DoneEvent(BaseModel):
     """Terminal marker indicating normal stream completion."""
 
@@ -60,7 +76,7 @@ class ErrorEvent(BaseModel):
 
 
 StreamEvent = Annotated[
-    TextDeltaEvent | DoneEvent | ErrorEvent,
+    TextDeltaEvent | UIBlockEvent | FollowUpsEvent | DoneEvent | ErrorEvent,
     Field(discriminator="type"),
 ]
 
