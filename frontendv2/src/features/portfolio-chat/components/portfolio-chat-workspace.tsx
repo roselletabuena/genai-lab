@@ -1,8 +1,14 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { ArrowUp, Sparkles } from "lucide-react";
+import { ArrowUp, Sparkles, Square } from "lucide-react";
 import { WorkspaceShell } from "@/features/workspace-shell";
+import {
+  buildOutgoingHistory,
+  type OutgoingHistoryTurn,
+  type RuntimeChatMessage,
+} from "../chat-store";
+import { useChatStore } from "../hooks/use-chat-store";
 import { getLensById, type PersonaId } from "../lens-config";
 import {
   createInitialLensState,
@@ -13,16 +19,9 @@ import {
 } from "../lens-state";
 import { LensSelectionCanvas } from "./lens-selection-canvas";
 import { LensSidebarSwitcher } from "./lens-sidebar-switcher";
-
-export interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  persona: PersonaId;
-}
+import { RecentChatsList } from "./recent-chats-list";
 
 export interface PortfolioChatWorkspaceProps {
-  /** Override for tests or custom GL-69 streaming integrations. */
   apiUrl?: string;
 }
 
@@ -31,13 +30,19 @@ const FOCUS_RING_CLASS =
 
 async function streamChatReply(
   apiUrl: string,
-  payload: { message: string; persona: PersonaId; history: { role: "user" | "assistant"; content: string }[] },
+  payload: {
+    message: string;
+    persona: PersonaId;
+    history: OutgoingHistoryTurn[];
+  },
+  signal: AbortSignal,
   onDelta: (delta: string) => void
 ): Promise<void> {
   const response = await fetch(apiUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+    signal,
   });
 
   if (!response.ok) {
@@ -88,17 +93,55 @@ async function streamChatReply(
 }
 
 export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWorkspaceProps) {
+  const { threads, activeThreadId, saveCompletedTurn, selectThread } = useChatStore();
   const [lensState, setLensState] = useState<LensState>(() => createInitialLensState());
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const { activeLens } = lensState;
+  const [messages, setMessages] = useState<RuntimeChatMessage[]>([]);
   const [draft, setDraft] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const messageIdRef = useRef(0);
-  const submitLockRef = useRef(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+
+  const counterRef = useRef(0);
+  const threadCreatedAtRef = useRef<number | null>(null);
+  const currentThreadIdRef = useRef<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const inFlightLockRef = useRef(false);
 
   const nextId = (prefix: string) => {
-    messageIdRef.current += 1;
-    return `${prefix}-${messageIdRef.current}`;
+    counterRef.current += 1;
+    return `${prefix}_${Date.now()}_${counterRef.current}`;
   };
+
+  const handleSelectSavedThread = useCallback(
+    (threadId: string, closeMobileDrawer: () => void) => {
+      // Reopening the thread already on screen must not abort its in-flight reply.
+      if (threadId === currentThreadIdRef.current) {
+        closeMobileDrawer();
+        return;
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      inFlightLockRef.current = false;
+      setIsStreaming(false);
+
+      const restored = selectThread(threadId);
+      if (!restored) {
+        return;
+      }
+
+      currentThreadIdRef.current = restored.thread.id;
+      threadCreatedAtRef.current = restored.thread.createdAt;
+      setMessages(restored.messages);
+      setLensState((prev) => selectLensFromSidebar(prev, restored.persona));
+      closeMobileDrawer();
+    },
+    [selectThread]
+  );
+
+  const handleStopStreaming = useCallback(() => {
+    abortControllerRef.current?.abort();
+  }, []);
 
   const handleSelectLensInline = useCallback((lens: PersonaId) => {
     setLensState((prev) => selectLensInline(prev, lens));
@@ -114,62 +157,160 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
 
   const submitMessage = useCallback(
     async (rawText: string, persona: PersonaId) => {
-      const message = rawText.trim();
-      if (!message || submitLockRef.current) {
+      const trimmed = rawText.trim();
+      if (!trimmed || inFlightLockRef.current) {
         return;
       }
 
-      submitLockRef.current = true;
-      setIsSubmitting(true);
+      inFlightLockRef.current = true;
+      setIsStreaming(true);
       setDraft("");
 
-      const history = messages.map(({ role, content }) => ({ role, content }));
-      const userMessage: ChatMessage = { id: nextId("user"), role: "user", content: message, persona };
+      const now = Date.now();
+      const threadId = activeThreadId ?? currentThreadIdRef.current ?? nextId("thread");
+      const createdAt = threadCreatedAtRef.current ?? now;
+      currentThreadIdRef.current = threadId;
+      threadCreatedAtRef.current = createdAt;
+
+      const priorCompleted = buildOutgoingHistory(messages);
+
+      const userMsg: RuntimeChatMessage = {
+        id: nextId("user"),
+        role: "user",
+        content: trimmed,
+        createdAt: now,
+        persona,
+      };
       const assistantId = nextId("assistant");
-      const assistantPlaceholder: ChatMessage = {
+      const assistantMsg: RuntimeChatMessage = {
         id: assistantId,
         role: "assistant",
         content: "",
+        createdAt: now + 1,
         persona,
+        isStreaming: true,
       };
 
-      setMessages((prev) => [...prev, userMessage, assistantPlaceholder]);
+      const baseMessages = [...messages, userMsg];
+      setMessages([...baseMessages, assistantMsg]);
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      // Opening another thread clears the ref; this turn must then leave the canvas alone.
+      const isOnScreen = () => abortControllerRef.current === controller;
+      let accumulated = "";
 
       try {
-        await streamChatReply(apiUrl, { message, persona, history }, (delta) => {
-          setMessages((prev) =>
-            prev.map((msg) => (msg.id === assistantId ? { ...msg, content: msg.content + delta } : msg))
-          );
-        });
-      } catch (err) {
-        const fallback =
-          err instanceof Error
-            ? `Unable to reach the chat service right now (${err.message}).`
-            : "Unable to reach the chat service right now.";
-        setMessages((prev) =>
-          prev.map((msg) => (msg.id === assistantId ? { ...msg, content: fallback } : msg))
+        await streamChatReply(
+          apiUrl,
+          {
+            message: trimmed,
+            persona,
+            history: priorCompleted,
+          },
+          controller.signal,
+          (delta) => {
+            accumulated += delta;
+            setMessages((prev) =>
+              prev.map((item) =>
+                item.id === assistantId ? { ...item, content: accumulated } : item
+              )
+            );
+          }
         );
+
+        const finishedAt = Date.now();
+        const completedAssistant: RuntimeChatMessage = {
+          id: assistantId,
+          role: "assistant",
+          content: accumulated,
+          createdAt: finishedAt,
+          persona,
+          isStreaming: false,
+        };
+        const completedMessages = [...baseMessages, completedAssistant];
+        if (isOnScreen()) {
+          setMessages(completedMessages);
+        }
+
+        if (accumulated.trim().length > 0) {
+          saveCompletedTurn({
+            threadId,
+            persona,
+            createdAt,
+            updatedAt: finishedAt,
+            messages: completedMessages,
+            activate: isOnScreen(),
+          });
+        }
+      } catch (err) {
+        const isAborted =
+          (err instanceof DOMException && err.name === "AbortError") || controller.signal.aborted;
+
+        if (isAborted) {
+          const stoppedAt = Date.now();
+          const stoppedMessages: RuntimeChatMessage[] =
+            accumulated.trim().length > 0
+              ? [
+                  ...baseMessages,
+                  {
+                    id: assistantId,
+                    role: "assistant",
+                    content: accumulated,
+                    createdAt: stoppedAt,
+                    persona,
+                    isStreaming: false,
+                  },
+                ]
+              : baseMessages;
+
+          if (isOnScreen()) {
+            setMessages(stoppedMessages);
+          }
+          if (accumulated.trim().length > 0) {
+            saveCompletedTurn({
+              threadId,
+              persona,
+              createdAt,
+              updatedAt: stoppedAt,
+              messages: stoppedMessages,
+              activate: isOnScreen(),
+            });
+          }
+        } else {
+          const errorMessage =
+            err instanceof Error ? err.message : "Unable to stream reply right now.";
+          setMessages((prev) =>
+            prev.map((item) =>
+              item.id === assistantId ? { ...item, isStreaming: false, error: errorMessage } : item
+            )
+          );
+        }
       } finally {
-        submitLockRef.current = false;
-        setIsSubmitting(false);
+        if (isOnScreen()) {
+          abortControllerRef.current = null;
+          inFlightLockRef.current = false;
+          setIsStreaming(false);
+        }
       }
     },
-    [apiUrl, messages]
+    [activeThreadId, apiUrl, messages, saveCompletedTurn]
   );
 
   const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void submitMessage(draft, lensState.activeLens);
+    void submitMessage(draft, activeLens);
   };
 
-  const activeLensInfo = getLensById(lensState.activeLens);
+  const activeThread = threads.find((item) => item.id === activeThreadId);
+  const activeLensInfo = getLensById(activeLens);
 
   return (
     <WorkspaceShell
       headerContent={
         <div className="flex w-full items-center justify-between gap-3">
           <span className="truncate text-[13.5px] font-medium text-zinc-900 dark:text-zinc-100">
-            New conversation
+            {activeThread ? activeThread.title : "New conversation"}
           </span>
           {messages.length > 0 && (
             <div className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#18181B] px-2.5 py-1 text-[11.5px] text-zinc-700 dark:text-zinc-300">
@@ -179,9 +320,18 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
           )}
         </div>
       }
+      sidebarContent={({ isCollapsed, closeMobileDrawer }) =>
+        isCollapsed ? null : (
+          <RecentChatsList
+            threads={threads}
+            activeThreadId={activeThreadId}
+            onSelectThread={(threadId) => handleSelectSavedThread(threadId, closeMobileDrawer)}
+          />
+        )
+      }
       sidebarFooter={({ isCollapsed }) => (
         <LensSidebarSwitcher
-          activeLens={lensState.activeLens}
+          activeLens={activeLens}
           isCollapsed={isCollapsed}
           onSelectLens={handleSelectLensFromSidebar}
         />
@@ -191,9 +341,9 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
         <div className="flex flex-1 flex-col justify-center">
           {messages.length === 0 ? (
             <LensSelectionCanvas
-              activeLens={lensState.activeLens}
+              activeLens={activeLens}
               canvasStep={lensState.canvasStep}
-              isSubmitting={isSubmitting}
+              isSubmitting={isStreaming}
               onSelectLens={handleSelectLensInline}
               onChangeLens={handleChangeLens}
               onSubmitPrompt={submitMessage}
@@ -213,9 +363,23 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
                   ].join(" ")}
                 >
                   <p className="mb-1 font-mono text-[11px] uppercase tracking-wider text-[var(--fg-muted)]">
-                    {msg.role === "user" ? "You" : `Assistant · ${getLensById(msg.persona).sidebarLabel}`}
+                    {msg.role === "user"
+                      ? "You"
+                      : `Assistant · ${getLensById(msg.persona ?? activeLens).sidebarLabel}`}
                   </p>
-                  <p className="whitespace-pre-wrap">{msg.content || (isSubmitting ? "Thinking…" : "")}</p>
+                  {msg.error ? (
+                    <p
+                      role="alert"
+                      data-testid="chat-turn-error"
+                      className="text-sm text-[var(--fg-muted)]"
+                    >
+                      {msg.error}
+                    </p>
+                  ) : (
+                    <p className="whitespace-pre-wrap">
+                      {msg.content || (msg.isStreaming ? "Thinking…" : "")}
+                    </p>
+                  )}
                 </article>
               ))}
             </div>
@@ -236,19 +400,34 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
               data-testid="chat-composer-input"
               className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-[14px] text-zinc-950 dark:text-zinc-50 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={isSubmitting || draft.trim().length === 0}
-              aria-label="Send message"
-              data-testid="chat-composer-send"
-              className={[
-                "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 dark:bg-zinc-50 text-white dark:text-zinc-950 transition-colors",
-                "hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-30",
-                FOCUS_RING_CLASS,
-              ].join(" ")}
-            >
-              <ArrowUp className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {isStreaming ? (
+              <button
+                type="button"
+                onClick={handleStopStreaming}
+                aria-label="Stop generating"
+                data-testid="chat-composer-stop"
+                className={[
+                  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--fg-primary)] transition-colors",
+                  FOCUS_RING_CLASS,
+                ].join(" ")}
+              >
+                <Square className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={draft.trim().length === 0}
+                aria-label="Send message"
+                data-testid="chat-composer-send"
+                className={[
+                  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 dark:bg-zinc-50 text-white dark:text-zinc-950 transition-colors",
+                  "hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-30",
+                  FOCUS_RING_CLASS,
+                ].join(" ")}
+              >
+                <ArrowUp className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </form>
       </div>

@@ -12,7 +12,7 @@ This contract defines the browser `localStorage` envelope, pure `ChatStore` API,
 | `CHAT_STORE_VERSION`         | Constant         | `1`                                                                                                                           |
 | `MAX_STORED_THREADS`         | Constant         | `20`                                                                                                                          |
 | `MAX_HISTORY_MESSAGES`       | Constant         | `8`                                                                                                                           |
-| `PersistedChatMessageSchema` | Zod Schema       | Validates durable `{ id, role, content, createdAt }` and strips transient keys                                                |
+| `PersistedChatMessageSchema` | Zod Schema       | Validates durable `{ id, role, content, createdAt, persona? }` and strips transient keys                                                |
 | `PersistedChatThreadSchema`  | Zod Schema       | Validates durable `{ id, title, persona, createdAt, updatedAt, messages }`                                                    |
 | `ChatStoreEnvelopeSchema`    | Zod Schema       | Validates `{ version: 1, threads: PersistedChatThread[] }`                                                                    |
 | `deriveThreadTitle`          | Pure Function    | Derives trimmed, single-line `<= 50`-char title from opening user message                                                     |
