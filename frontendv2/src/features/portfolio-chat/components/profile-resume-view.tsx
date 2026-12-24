@@ -4,6 +4,7 @@ import { ExternalLink } from "lucide-react";
 import type { PortfolioProfile } from "../portfolio-data";
 import { ExperienceTimelineBlock } from "./blocks/experience-timeline-block";
 import { SkillsCertsBlock } from "./blocks/skills-certs-block";
+import { CopyEmailButton } from "./copy-email-button";
 
 export interface ProfileResumeViewProps {
   profile: PortfolioProfile;
@@ -34,6 +35,9 @@ export function ProfileResumeView({ profile }: ProfileResumeViewProps) {
           <span className="select-all break-all font-mono text-[13px] text-[var(--fg-muted)]">
             {profile.email}
           </span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <CopyEmailButton email={profile.email} />
         </div>
       </header>
 
