@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CHAT_STORE_VERSION,
   applyThreadUpsert,
+  clearChatStore,
   readChatStore,
+  removeThread,
   toPersistedThread,
   writeChatStore,
   type PersonaId,
@@ -35,6 +37,10 @@ export interface UseChatStoreResult {
   } | null;
   /** Leaves every saved thread unselected so the next turn starts a new one. */
   clearActiveThread: () => void;
+  /** Removes one saved thread from state and storage. */
+  deleteThread: (threadId: string) => void;
+  /** Removes every saved thread from state and the chat store key. */
+  clearHistory: () => void;
 }
 
 export function useChatStore(): UseChatStoreResult {
@@ -101,6 +107,21 @@ export function useChatStore(): UseChatStoreResult {
 
   const clearActiveThread = useCallback(() => setActiveThreadId(null), []);
 
+  const deleteThread = useCallback((threadId: string) => {
+    setThreads((prev) => {
+      const nextThreads = removeThread(prev, threadId);
+      writeChatStore({ version: CHAT_STORE_VERSION, threads: nextThreads });
+      return nextThreads;
+    });
+    setActiveThreadId((prev) => (prev === threadId ? null : prev));
+  }, []);
+
+  const clearHistory = useCallback(() => {
+    clearChatStore();
+    setThreads([]);
+    setActiveThreadId(null);
+  }, []);
+
   return {
     threads,
     activeThreadId,
@@ -108,5 +129,7 @@ export function useChatStore(): UseChatStoreResult {
     saveCompletedTurn,
     selectThread,
     clearActiveThread,
+    deleteThread,
+    clearHistory,
   };
 }

@@ -76,6 +76,7 @@ export interface UpsertThreadInput {
 
 export type StorageReader = Pick<Storage, "getItem">;
 export type StorageWriter = Pick<Storage, "setItem">;
+export type StorageRemover = Pick<Storage, "removeItem">;
 export type StorageAdapter = StorageReader & StorageWriter;
 
 export function getDefaultStorage(): Storage | null {
@@ -262,6 +263,46 @@ export function upsertStoredThread(
 
   writeChatStore(nextEnvelope, storage);
   return nextEnvelope;
+}
+
+export function removeThread(
+  currentThreads: readonly PersistedChatThread[],
+  threadId: string
+): PersistedChatThread[] {
+  return currentThreads.filter((thread) => thread.id !== threadId);
+}
+
+/** Removes one saved thread from storage; the other threads are rewritten untouched. */
+export function deleteStoredThread(
+  threadId: string,
+  storage?: StorageAdapter | null
+): ChatStoreEnvelope {
+  const current = readChatStore(storage);
+  const nextEnvelope: ChatStoreEnvelope = {
+    version: CHAT_STORE_VERSION,
+    threads: removeThread(current.threads, threadId),
+  };
+  writeChatStore(nextEnvelope, storage);
+  return nextEnvelope;
+}
+
+/** Clears saved chats only: removes the chat store key and nothing else (e.g. theme preference). */
+export function clearChatStore(storage?: StorageRemover | null): boolean {
+  let target: StorageRemover | null;
+  if (storage === undefined) {
+    target = getDefaultStorage();
+  } else {
+    target = storage;
+  }
+  if (!target) {
+    return false;
+  }
+  try {
+    target.removeItem(CHAT_STORE_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function buildOutgoingHistory(
