@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Closed registry of the career blocks this client renders. Mirrors the wire contract in
+ * Closed registry of the career and technical blocks this client renders. Mirrors the wire contract in
  * `ai_services/portfolio/blocks.py`; any other kind or shape is rejected.
  */
 const text = z.string().min(1);
@@ -63,16 +63,98 @@ const SkillsCertsSchema = z.strictObject({
     .min(1),
 });
 
+const ProjectCardsSchema = z.strictObject({
+  type: z.literal("project_cards"),
+  id: text,
+  title: text.optional(),
+  projects: z
+    .array(
+      z.strictObject({
+        id: text,
+        name: text,
+        tagline: text,
+        description: text,
+        category: z.enum(["GenAI", "Cloud & AWS", "Automation", "Search"]),
+        stack: textList,
+        status: text,
+        githubUrl: text.optional(),
+        demoLabel: text.optional(),
+        architectureSummary: text.optional(),
+      })
+    )
+    .min(1),
+});
+
+const ArchitectureDiagramSchema = z.strictObject({
+  type: z.literal("architecture_diagram"),
+  id: text,
+  title: text,
+  subtitle: text,
+  nodes: z
+    .array(
+      z.strictObject({
+        id: text,
+        label: text,
+        sublabel: text,
+        layer: z.enum(["client", "edge", "compute", "ai", "data"]),
+      })
+    )
+    .min(1),
+  flowSteps: z.array(z.strictObject({ step: z.number().int(), title: text, detail: text })).min(1),
+  scalabilityNotes: textList.optional(),
+});
+
+const TradeoffMatrixSchema = z.strictObject({
+  type: z.literal("tradeoff_matrix"),
+  id: text,
+  title: text,
+  chosenHeader: text,
+  alternativeHeader: text,
+  rows: z
+    .array(z.strictObject({ dimension: text, chosen: text, alternative: text, rationale: text }))
+    .min(1),
+});
+
+const CodeSnippetSchema = z.strictObject({
+  type: z.literal("code_snippet"),
+  id: text,
+  title: text,
+  language: text,
+  filename: text,
+  code: text,
+  caption: text.optional(),
+});
+
 export const CareerBlockSchema = z.discriminatedUnion("type", [
   ImpactMetricsSchema,
   ExperienceTimelineSchema,
+  ProjectCardsSchema,
+  ArchitectureDiagramSchema,
+  TradeoffMatrixSchema,
   SkillsCertsSchema,
+  CodeSnippetSchema,
 ]);
 
 export type CareerBlock = z.infer<typeof CareerBlockSchema>;
 export type ImpactMetricsData = z.infer<typeof ImpactMetricsSchema>;
 export type ExperienceTimelineData = z.infer<typeof ExperienceTimelineSchema>;
 export type SkillsCertsData = z.infer<typeof SkillsCertsSchema>;
+export type ProjectCardsData = z.infer<typeof ProjectCardsSchema>;
+export type ArchitectureDiagramData = z.infer<typeof ArchitectureDiagramSchema>;
+export type TradeoffMatrixData = z.infer<typeof TradeoffMatrixSchema>;
+export type CodeSnippetData = z.infer<typeof CodeSnippetSchema>;
+
+/** Returns the URL only when it parses as `https:`; model-produced links never get any other scheme. */
+export function toSafeHttpsUrl(url: unknown): string | undefined {
+  if (typeof url !== "string") {
+    return undefined;
+  }
+  try {
+    return new URL(url).protocol === "https:" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function parseCareerBlock(raw: unknown): CareerBlock | null {
   const result = CareerBlockSchema.safeParse(raw);
