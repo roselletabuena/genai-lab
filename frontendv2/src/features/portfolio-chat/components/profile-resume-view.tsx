@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Sparkles } from "lucide-react";
 import type { PortfolioProfile } from "../portfolio-data";
 import { ExperienceTimelineBlock } from "./blocks/experience-timeline-block";
 import { SkillsCertsBlock } from "./blocks/skills-certs-block";
@@ -8,11 +8,12 @@ import { CopyEmailButton } from "./copy-email-button";
 
 export interface ProfileResumeViewProps {
   profile: PortfolioProfile;
+  onAskAi: () => void;
 }
 
 const SECTION_HEADING_CLASS = "text-[13px] font-medium text-[var(--fg-muted)]";
 
-export function ProfileResumeView({ profile }: ProfileResumeViewProps) {
+export function ProfileResumeView({ profile, onAskAi }: ProfileResumeViewProps) {
   const { roles, skillGroups, certifications } = profile;
 
   return (
@@ -38,6 +39,14 @@ export function ProfileResumeView({ profile }: ProfileResumeViewProps) {
         </div>
         <div className="flex flex-wrap gap-2">
           <CopyEmailButton email={profile.email} />
+          <button
+            type="button"
+            onClick={onAskAi}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)] dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            Ask AI about my experience
+          </button>
         </div>
       </header>
 

@@ -11,7 +11,7 @@ import {
 } from "../chat-store";
 import { readChatStream, type ChatStreamHandlers } from "../chat-stream";
 import { useChatStore } from "../hooks/use-chat-store";
-import { getLensById, type PersonaId } from "../lens-config";
+import { CAREER_OVERVIEW_PROMPT, getLensById, type PersonaId } from "../lens-config";
 import {
   createInitialLensState,
   resetCanvasToLensCards,
@@ -62,7 +62,8 @@ async function streamChatReply(
 }
 
 export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWorkspaceProps) {
-  const { threads, activeThreadId, saveCompletedTurn, selectThread } = useChatStore();
+  const { threads, activeThreadId, saveCompletedTurn, selectThread, clearActiveThread } =
+    useChatStore();
   const [lensState, setLensState] = useState<LensState>(() => createInitialLensState());
   const { activeLens } = lensState;
   const [messages, setMessages] = useState<RuntimeChatMessage[]>([]);
@@ -132,23 +133,36 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
   }, []);
 
   const submitMessage = useCallback(
-    async (rawText: string, persona: PersonaId) => {
+    async (rawText: string, persona: PersonaId, { newThread = false } = {}) => {
       const trimmed = rawText.trim();
-      if (!trimmed || inFlightLockRef.current) {
+      if (!trimmed || (inFlightLockRef.current && !newThread)) {
         return;
+      }
+
+      if (newThread) {
+        // The stopped turn is no longer on screen, so it saves its partial reply to its own thread.
+        abortControllerRef.current?.abort();
+        currentThreadIdRef.current = null;
+        threadCreatedAtRef.current = null;
+        clearActiveThread();
       }
 
       inFlightLockRef.current = true;
       setIsStreaming(true);
-      setDraft("");
+      // A question asked from outside the composer must not wipe what is being typed.
+      if (!newThread) {
+        setDraft("");
+      }
 
       const now = Date.now();
-      const threadId = activeThreadId ?? currentThreadIdRef.current ?? nextId("thread");
+      const priorMessages = newThread ? [] : messages;
+      const continuedThreadId = newThread ? null : (activeThreadId ?? currentThreadIdRef.current);
+      const threadId = continuedThreadId ?? nextId("thread");
       const createdAt = threadCreatedAtRef.current ?? now;
       currentThreadIdRef.current = threadId;
       threadCreatedAtRef.current = createdAt;
 
-      const priorCompleted = buildOutgoingHistory(messages);
+      const priorCompleted = buildOutgoingHistory(priorMessages);
 
       const userMsg: RuntimeChatMessage = {
         id: nextId("user"),
@@ -167,7 +181,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
         isStreaming: true,
       };
 
-      const baseMessages = [...messages, userMsg];
+      const baseMessages = [...priorMessages, userMsg];
       setMessages([...baseMessages, assistantMsg]);
 
       const controller = new AbortController();
@@ -281,8 +295,13 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
         }
       }
     },
-    [activeThreadId, apiUrl, messages, saveCompletedTurn]
+    [activeThreadId, apiUrl, clearActiveThread, messages, saveCompletedTurn]
   );
+
+  const handleAskAi = () => {
+    handleSelectView("chat");
+    void submitMessage(CAREER_OVERVIEW_PROMPT, activeLens, { newThread: true });
+  };
 
   const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -335,7 +354,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
       )}
     >
       {view === "profile" ? (
-        <ProfileResumeView profile={PORTFOLIO_PROFILE} />
+        <ProfileResumeView profile={PORTFOLIO_PROFILE} onAskAi={handleAskAi} />
       ) : (
         <div className="mx-auto flex h-full min-h-[calc(100vh-8rem)] w-full max-w-3xl flex-col justify-between gap-8">
           <div className="flex flex-1 flex-col justify-center">
