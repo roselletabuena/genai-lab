@@ -2,22 +2,21 @@
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator
+from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
-from ai_services.portfolio.blocks import validate_block
 from ai_services.portfolio.schemas import (
     ChatRequest,
     DoneEvent,
     ErrorEvent,
-    FollowUpsEvent,
     StreamEvent,
-    TextDeltaEvent,
-    UIBlockEvent,
 )
-from ai_services.portfolio.services.chat_stream import iter_reply_chunks, plan_reply
+from ai_services.portfolio.services.chat_graph import chat_graph
+from ai_services.portfolio.services.llm import ChatLLM, LLMUnavailable, get_llm
 
 logger = logging.getLogger(__name__)
 
@@ -35,39 +34,57 @@ def _format_sse_event(event: StreamEvent) -> str:
 
 
 @router.post("/chat")
-async def chat_stream(payload: ChatRequest, request: Request) -> StreamingResponse:
-    """Validate a stateless chat request and stream text, UI blocks, and follow-ups."""
-    settings = getattr(request.app.state, "settings", None)
-    chunk_delay = settings.stream_chunk_delay_seconds if settings is not None else 0.0
+async def chat_stream(
+    payload: ChatRequest,
+    request: Request,
+    llm: ChatLLM = Depends(get_llm),  # noqa: B008
+) -> StreamingResponse:
+    """Run the grounded workflow and stream text, UI blocks, and follow-ups."""
+    started = time.perf_counter()
+    events: AsyncIterator[Any] = chat_graph.astream(
+        {
+            "message": payload.message,
+            "persona": payload.persona,
+            "history": payload.history,
+        },
+        config={"configurable": {"llm": llm}},
+        stream_mode="custom",
+    )
+
+    # Wait for the first event so a failure before the first token becomes a 503.
+    try:
+        first = await anext(events)
+    except Exception as exc:
+        await events.aclose()  # type: ignore[attr-defined]
+        logger.warning("Chat model failed before the first token (%s).", type(exc).__name__)
+        raise LLMUnavailable from exc
+    logger.info(
+        "chat ttft_ms=%d persona=%s", round((time.perf_counter() - started) * 1000), payload.persona
+    )
 
     async def event_generator() -> AsyncIterator[str]:
         try:
-            plan = plan_reply(payload)
-            async for delta in iter_reply_chunks(plan, chunk_delay_seconds=chunk_delay):
+            event = first
+            while True:
                 if await request.is_disconnected():
                     return
-                if not delta:
-                    continue
-                yield _format_sse_event(TextDeltaEvent(delta=delta))
-
-            for raw_block in plan.blocks:
-                if await request.is_disconnected():
-                    return
-                block = validate_block(raw_block)
-                if block is not None:
-                    yield _format_sse_event(UIBlockEvent(block=block))
-
+                yield _format_sse_event(event)
+                try:
+                    event = await anext(events)
+                except StopAsyncIteration:
+                    break
             if await request.is_disconnected():
                 return
-            yield _format_sse_event(FollowUpsEvent(prompts=list(plan.follow_ups)))
         except (asyncio.CancelledError, GeneratorExit):
             return
-        except Exception:
-            logger.exception("Unexpected error while streaming chat response.")
+        except Exception as exc:
+            logger.warning("Chat stream failed after the first token (%s).", type(exc).__name__)
             yield _format_sse_event(
                 ErrorEvent(message="Stream interrupted due to an internal error.")
             )
             return
+        finally:
+            await events.aclose()  # type: ignore[attr-defined]
 
         yield _format_sse_event(DoneEvent())
 
