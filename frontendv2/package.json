@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint",
     "test": "node --import tsx --test tests/unit/*.test.ts",
     "test:e2e": "playwright test"
   },
@@ -20,10 +21,16 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@babel/eslint-parser": "^8.1.8",
+    "@babel/preset-react": "^8.1.5",
+    "@babel/preset-typescript": "^8.1.8",
+    "@next/eslint-plugin-next": "^16.5.3",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   }
