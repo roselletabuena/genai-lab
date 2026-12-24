@@ -12,6 +12,9 @@ import {
   PersistedChatThreadSchema,
   applyThreadUpsert,
   buildOutgoingHistory,
+  clearChatStore,
+  deleteStoredThread,
+  removeThread,
   deriveThreadTitle,
   readChatStore,
   toPersistedMessage,
@@ -31,6 +34,9 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
     },
     setItem(key: string, value: string): void {
       map.set(key, value);
+    },
+    removeItem(key: string): void {
+      map.delete(key);
     },
   };
 }
@@ -588,5 +594,59 @@ describe("career block persistence (GL-65)", () => {
     assert.equal(parsed.content, "Summary");
     assert.deepEqual(parsed.blocks, [metricsBlock]);
     assert.equal(PersistedChatMessageSchema.parse({ ...reply, blocks: "junk" }).content, "Summary");
+  });
+});
+
+describe("GL-70 manage saved chats", () => {
+  const makeInput = (id: string, at: number) => ({
+    id,
+    createdAt: at,
+    updatedAt: at,
+    messages: [
+      { id: `${id}-u`, role: "user" as const, content: "Q", createdAt: at },
+      { id: `${id}-a`, role: "assistant" as const, content: "A", createdAt: at },
+    ],
+  });
+
+  it("removeThread drops only the matching thread", () => {
+    const a = applyThreadUpsert([], makeInput("a", 1)).threads;
+    const both = applyThreadUpsert(a, makeInput("b", 2)).threads;
+    assert.deepEqual(
+      removeThread(both, "a").map((t) => t.id),
+      ["b"]
+    );
+  });
+
+  it("deleteStoredThread rewrites storage without the thread, same key and version", () => {
+    const storage = createMemoryStorage();
+    upsertStoredThread(makeInput("a", 1), storage);
+    upsertStoredThread(makeInput("b", 2), storage);
+    const next = deleteStoredThread("a", storage);
+    assert.equal(next.version, CHAT_STORE_VERSION);
+    assert.deepEqual(
+      readChatStore(storage).threads.map((t) => t.id),
+      ["b"]
+    );
+  });
+
+  it("clearChatStore removes only the chat store key", () => {
+    const storage = createMemoryStorage({ theme: "dark" });
+    upsertStoredThread(makeInput("a", 1), storage);
+    assert.equal(clearChatStore(storage), true);
+    assert.equal(storage.map.has(CHAT_STORE_STORAGE_KEY), false);
+    assert.equal(storage.map.get("theme"), "dark");
+    assert.deepEqual(readChatStore(storage).threads, []);
+  });
+
+  it("clearChatStore returns false when storage is unavailable or throws", () => {
+    assert.equal(clearChatStore(null), false);
+    assert.equal(
+      clearChatStore({
+        removeItem() {
+          throw new Error("denied");
+        },
+      }),
+      false
+    );
   });
 });
