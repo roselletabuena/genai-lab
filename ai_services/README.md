@@ -76,6 +76,11 @@ If no AWS credentials resolve, or Bedrock rejects the call before the first toke
 | `LLM_MAX_OUTPUT_TOKENS` | `1500` | Output token cap |
 | `AWS_REGION` | `us-east-1` | Bedrock region (Lambda provides it) |
 | `CORS_ORIGINS` | roselle.dev origins, localhost | Allowed origins |
+| `RATE_LIMIT_TABLE` | empty | DynamoDB counter table (key `pk`, TTL `expiresAt`); empty means in-memory in development/test only, otherwise 503 |
+| `RATE_LIMIT_PER_VISITOR` | `10` | Requests per visitor per window |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding window length |
+| `DAILY_REQUEST_CAP` | `500` | Requests accepted per UTC day, all visitors |
+| `TRUST_PROXY_HEADER` | empty | Header with JSON `http.sourceIp` (production: `x-amzn-request-context`); empty uses the client address. `X-Forwarded-For` is never read |
 
 Credentials use the standard AWS chain. Thinking is sent as disabled and no `temperature`, `top_p` or `top_k` is sent. Tests override `get_llm` with `FakeLLM` (`tests/portfolio/conftest.py`), so they need no credentials or network.
 
@@ -86,3 +91,7 @@ Credentials use the standard AWS chain. Thinking is sent as disabled and no `tem
 ## Chat Stream Frames
 
 `POST /api/chat` streams `text_delta` frames, then `ui_block` frames, one `follow_ups` frame, and `done`. Blocks are validated against the union in `portfolio/blocks.py`; a malformed block is dropped and logged. Block content lives in `portfolio/services/portfolio_data.json`, copied from `frontend/lib/mockup/` and still containing placeholder values. Full contract: `specs/008-adaptive-ui-blocks-sse/contracts/api.md`.
+
+## Rate Limits
+
+`POST /api/chat` checks, after body validation and before the model: the per-visitor sliding window (429 `rate_limit_exceeded`, `Retry-After`), then the daily cap (429 `daily_cap_reached`, `Retry-After` until 00:00 UTC). A counter-store failure is 503 `llm_unavailable`. Visitors are keyed by the SHA-256 of their address. The DynamoDB table (`PortfolioChatLimits-${Environment}`) is defined in infrastructure by the deploy story; see `specs/012-portfolio-chat-rate-limits/`.
