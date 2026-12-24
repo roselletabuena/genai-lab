@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     bedrock_model_id: str = "us.anthropic.claude-haiku-5-5"
     llm_max_output_tokens: int = Field(default=1500, gt=0)
     aws_region: str = "us-east-1"
+    rate_limit_table: str = ""
+    rate_limit_per_visitor: int = Field(default=10, gt=0)
+    rate_limit_window_seconds: int = Field(default=60, gt=0)
+    daily_request_cap: int = Field(default=500, gt=0)
+    trust_proxy_header: str = ""
 
     @field_validator("cors_origins", mode="before")
     @classmethod
