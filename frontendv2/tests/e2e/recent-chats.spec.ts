@@ -84,7 +84,7 @@ test.describe("Persist and Restore Recent Chats in localStorage (GL-63)", () => 
     await page.getByTestId("chat-composer-send").click();
 
     await expect(page.getByTestId("chat-messages")).toContainText("How were they tested?");
-    await expect(reloadedList.locator("button")).toHaveCount(1);
+    await expect(reloadedList.locator('[data-testid^="recent-chat-item-"]')).toHaveCount(1);
     expect(capturedRequests[capturedRequests.length - 1]?.persona).toBe("developer");
   });
 
@@ -339,9 +339,9 @@ test.describe("Persist and Restore Recent Chats in localStorage (GL-63)", () => 
     const itemBtn = sidebar.getByTestId("recent-chat-item-thread-kbd-1");
     await expect(itemBtn).toBeVisible();
 
-    // Tabs: Collapse sidebar, Chat, Profile & Resume, then the recent chat item (focus ring + Enter)
+    // Tabs: Collapse sidebar, Chat, Profile & Resume, New chat, then the recent chat item (focus ring + Enter)
     await page.locator("body").focus();
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       await page.keyboard.press("Tab");
     }
     await expect(itemBtn).toBeFocused();
@@ -362,8 +362,8 @@ test.describe("Persist and Restore Recent Chats in localStorage (GL-63)", () => 
     // Switch to Dark mode and verify keyboard (:focus-visible) focus ring remains visible
     await sidebar.getByRole("button", { name: "Switch to dark mode" }).click();
     await expect(page.locator("html")).toHaveClass(/dark/);
-    // Back past the three sidebar lens buttons to the saved thread
-    for (let i = 0; i < 4; i += 1) {
+    // Back past the three lens buttons, Clear history and the row's delete button to the thread
+    for (let i = 0; i < 6; i += 1) {
       await page.keyboard.press("Shift+Tab");
     }
     await expect(itemBtn).toBeFocused();
@@ -451,7 +451,153 @@ for (const partial of ["", "Half an ans"]) {
     );
 
     // A stopped non-empty partial reply is still saved, as its own thread.
-    const items = sidebar.getByTestId("recent-chats-list").getByRole("button");
+    const items = sidebar
+      .getByTestId("recent-chats-list")
+      .locator('[data-testid^="recent-chat-item-"]');
     await expect(items).toHaveCount(partial ? 2 : 1);
   });
 }
+
+const THREAD_A = {
+  id: "thread_a",
+  title: "First saved chat",
+  persona: "developer",
+  createdAt: 1700000000000,
+  updatedAt: 1700000002000,
+  messages: [
+    { id: "a1", role: "user", content: "First saved chat", createdAt: 1700000000000 },
+    { id: "a2", role: "assistant", content: "Answer A", createdAt: 1700000002000 },
+  ],
+};
+const THREAD_B = {
+  ...THREAD_A,
+  id: "thread_b",
+  title: "Second saved chat",
+  updatedAt: 1700000001000,
+  messages: [
+    { id: "b1", role: "user", content: "Second saved chat", createdAt: 1700000000000 },
+    { id: "b2", role: "assistant", content: "Answer B", createdAt: 1700000001000 },
+  ],
+};
+
+async function seed(page: import("@playwright/test").Page) {
+  await page.addInitScript(
+    ({ threads }) => {
+      if (!window.sessionStorage.getItem("seeded")) {
+        window.sessionStorage.setItem("seeded", "1");
+        window.localStorage.setItem("roselle-chat-store", JSON.stringify({ version: 1, threads }));
+        window.localStorage.setItem("theme", "dark");
+      }
+    },
+    { threads: [THREAD_A, THREAD_B] }
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+function storedIds(page: import("@playwright/test").Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const raw = window.localStorage.getItem("roselle-chat-store");
+    return raw ? (JSON.parse(raw).threads as Array<{ id: string }>).map((t) => t.id) : [];
+  });
+}
+
+test.describe("Manage saved chats (GL-70)", () => {
+  test("TC-1.3b-01: Ctrl+K from the composer and the New chat button open an empty chat, prior thread stays", async ({
+    page,
+  }) => {
+    await seed(page);
+    await page.goto("/");
+    const sidebar = page.getByTestId("desktop-sidebar");
+    await sidebar.getByTestId("recent-chat-item-thread_a").click();
+    await expect(page.getByTestId("chat-messages")).toContainText("Answer A");
+
+    await page.getByTestId("chat-composer-input").focus();
+    await page.keyboard.press("Control+k");
+    await expect(page.getByTestId("chat-messages")).toHaveCount(0);
+    await expect(sidebar.getByTestId("recent-chat-item-thread_a")).toBeVisible();
+
+    await sidebar.getByTestId("recent-chat-item-thread_b").click();
+    await expect(page.getByTestId("chat-messages")).toContainText("Answer B");
+    await sidebar.getByTestId("new-chat-button").click();
+    await expect(page.getByTestId("chat-messages")).toHaveCount(0);
+    await expect(sidebar.getByTestId("recent-chat-item-thread_b")).toBeVisible();
+  });
+
+  test("TC-1.3b-02: deleting the active thread removes only it and resets the canvas", async ({
+    page,
+  }) => {
+    await seed(page);
+    await page.goto("/");
+    const sidebar = page.getByTestId("desktop-sidebar");
+    await sidebar.getByTestId("recent-chat-item-thread_a").click();
+    await sidebar.getByTestId("recent-chat-delete-thread_a").click();
+
+    await expect(sidebar.getByTestId("recent-chat-item-thread_a")).toHaveCount(0);
+    await expect(sidebar.getByTestId("recent-chat-item-thread_b")).toBeVisible();
+    await expect(page.getByTestId("chat-messages")).toHaveCount(0);
+    expect(await storedIds(page)).toEqual(["thread_b"]);
+  });
+
+  test("TC-1.3b-03: Clear history removes every thread but keeps the theme preference", async ({
+    page,
+  }) => {
+    await seed(page);
+    await page.goto("/");
+    const sidebar = page.getByTestId("desktop-sidebar");
+    await sidebar.getByTestId("clear-history").click();
+
+    await expect(sidebar.getByTestId("recent-chats-empty")).toBeVisible();
+    expect(await storedIds(page)).toEqual([]);
+    expect(await page.evaluate(() => window.localStorage.getItem("roselle-chat-store"))).toBeNull();
+    expect(await page.evaluate(() => window.localStorage.getItem("theme"))).toBe("dark");
+  });
+
+  for (const action of ["delete", "clear"] as const) {
+    test(`TC-1.3b-04: ${action} while streaming aborts and the thread stays deleted`, async ({
+      page,
+    }) => {
+      await seed(page);
+      await page.goto("/");
+      const sidebar = page.getByTestId("desktop-sidebar");
+      await sidebar.getByTestId("recent-chat-item-thread_a").click();
+      // Keep the stream open so the turn is still in flight when it is deleted.
+      await page.evaluate(() => {
+        window.fetch = (_input, init) =>
+          new Promise<Response>((resolve) => {
+            const stream = new ReadableStream({
+              start(controller) {
+                controller.enqueue(
+                  new TextEncoder().encode(
+                    `data: ${JSON.stringify({ type: "text_delta", delta: "Partial reply" })}\n\n`
+                  )
+                );
+                init?.signal?.addEventListener("abort", () =>
+                  controller.error(new DOMException("Aborted", "AbortError"))
+                );
+              },
+            });
+            resolve(new Response(stream));
+          });
+      });
+      await page.getByTestId("chat-composer-input").fill("Streaming follow-up");
+      await page.getByTestId("chat-composer-send").click();
+      await expect(page.getByTestId("chat-composer-stop")).toBeVisible();
+      await expect(page.getByTestId("chat-messages")).toContainText("Partial reply");
+
+      if (action === "delete") {
+        await sidebar.getByTestId("recent-chat-delete-thread_a").click();
+        await expect(sidebar.getByTestId("recent-chat-item-thread_b")).toBeVisible();
+      } else {
+        await sidebar.getByTestId("clear-history").click();
+        await expect(sidebar.getByTestId("recent-chats-empty")).toBeVisible();
+      }
+      await expect(page.getByTestId("chat-composer-send")).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(sidebar.getByTestId("recent-chat-item-thread_a")).toHaveCount(0);
+      const ids = await storedIds(page);
+      expect(ids).not.toContain("thread_a");
+      expect(ids).toEqual(action === "delete" ? ["thread_b"] : []);
+    });
+  }
+});
