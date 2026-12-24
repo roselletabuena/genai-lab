@@ -3,13 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, Sparkles, Square } from "lucide-react";
 import { WorkspaceShell } from "@/features/workspace-shell";
-import { appendBlock, type CareerBlock } from "../adaptive-blocks";
-import {
-  buildOutgoingHistory,
-  type OutgoingHistoryTurn,
-  type RuntimeChatMessage,
-} from "../chat-store";
-import { readChatStream, type ChatStreamHandlers } from "../chat-stream";
+import { appendBlock, parseCareerBlock, type CareerBlock } from "../adaptive-blocks";
+import { streamChat, type ChatError } from "../chat-client";
+import { buildOutgoingHistory, type RuntimeChatMessage } from "../chat-store";
 import { useChatStore } from "../hooks/use-chat-store";
 import { CAREER_OVERVIEW_PROMPT, getLensById, type PersonaId } from "../lens-config";
 import {
@@ -21,6 +17,8 @@ import {
 } from "../lens-state";
 import { PORTFOLIO_PROFILE } from "../portfolio-data";
 import { AdaptiveBlockRegistry } from "./blocks/adaptive-block-registry";
+import { CopyReplyButton } from "./copy-reply-button";
+import { FollowUpChips } from "./follow-up-chips";
 import { LensSelectionCanvas } from "./lens-selection-canvas";
 import { LensSidebarSwitcher } from "./lens-sidebar-switcher";
 import { NewChatButton } from "./new-chat-button";
@@ -29,38 +27,12 @@ import { RecentChatsList } from "./recent-chats-list";
 import { SafeProse } from "./safe-prose";
 import { SidebarViewNav, type WorkspaceView } from "./sidebar-view-nav";
 
-export interface PortfolioChatWorkspaceProps {
-  apiUrl?: string;
-}
+export type PortfolioChatWorkspaceProps = Record<string, never>;
+
+const MAX_MESSAGE_CHARS = 1000;
 
 const FOCUS_RING_CLASS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)]";
-
-async function streamChatReply(
-  apiUrl: string,
-  payload: {
-    message: string;
-    persona: PersonaId;
-    history: OutgoingHistoryTurn[];
-  },
-  signal: AbortSignal,
-  handlers: ChatStreamHandlers
-): Promise<void> {
-  const response = await fetch(apiUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error(`Chat request failed (${response.status})`);
-  }
-
-  if (response.body) {
-    await readChatStream(response.body, handlers);
-  }
-}
 
 interface ActiveRequest {
   threadId: string;
@@ -69,7 +41,7 @@ interface ActiveRequest {
   discarded: boolean;
 }
 
-export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWorkspaceProps) {
+export function PortfolioChatWorkspace() {
   const {
     threads,
     activeThreadId,
@@ -85,6 +57,12 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
   const [draft, setDraft] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [view, setView] = useState<WorkspaceView>("chat");
+  // Follow-ups live only in React state; they are never written to the chat store.
+  const [latestFollowUps, setLatestFollowUps] = useState<{
+    threadId: string;
+    prompts: string[];
+  } | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const counterRef = useRef(0);
   const threadCreatedAtRef = useRef<number | null>(null);
@@ -124,6 +102,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
     currentThreadIdRef.current = null;
     threadCreatedAtRef.current = null;
     setMessages([]);
+    setLatestFollowUps(null);
     clearActiveThread();
   }, [clearActiveThread]);
 
@@ -178,6 +157,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
         return;
       }
 
+      setLatestFollowUps(null);
       currentThreadIdRef.current = restored.thread.id;
       threadCreatedAtRef.current = restored.thread.createdAt;
       setMessages(restored.messages);
@@ -224,10 +204,12 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
       }
 
       inFlightLockRef.current = true;
+      setLatestFollowUps(null);
       setIsStreaming(true);
       // A question asked from outside the composer must not wipe what is being typed.
       if (!newThread) {
         setDraft("");
+        composerRef.current?.focus();
       }
 
       const now = Date.now();
@@ -268,17 +250,13 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
       let accumulated = "";
       let blocks: CareerBlock[] = [];
 
+      const outcome: { error: ChatError | null } = { error: null };
+
       try {
-        await streamChatReply(
-          apiUrl,
+        await streamChat(
+          { message: trimmed, persona, history: priorCompleted },
           {
-            message: trimmed,
-            persona,
-            history: priorCompleted,
-          },
-          controller.signal,
-          {
-            onDelta: (delta) => {
+            onTextDelta: (delta) => {
               accumulated += delta;
               setMessages((prev) =>
                 prev.map((item) =>
@@ -286,45 +264,30 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
                 )
               );
             },
-            onBlock: (block) => {
+            onBlock: (raw) => {
+              const block = parseCareerBlock(raw);
+              if (!block) {
+                return;
+              }
               blocks = appendBlock(blocks, block);
               setMessages((prev) =>
                 prev.map((item) => (item.id === assistantId ? { ...item, blocks } : item))
               );
             },
-          }
+            onFollowUps: (prompts) => {
+              if (isOnScreen()) {
+                setLatestFollowUps({ threadId, prompts });
+              }
+            },
+            onDone: () => undefined,
+            onError: (error) => {
+              outcome.error = error;
+            },
+          },
+          controller.signal
         );
 
-        const finishedAt = Date.now();
-        const completedAssistant: RuntimeChatMessage = {
-          id: assistantId,
-          role: "assistant",
-          content: accumulated,
-          blocks,
-          createdAt: finishedAt,
-          persona,
-          isStreaming: false,
-        };
-        const completedMessages = [...baseMessages, completedAssistant];
-        if (isOnScreen()) {
-          setMessages(completedMessages);
-        }
-
-        if (accumulated.trim().length > 0 && !request.discarded) {
-          saveCompletedTurn({
-            threadId,
-            persona,
-            createdAt,
-            updatedAt: finishedAt,
-            messages: completedMessages,
-            activate: isOnScreen(),
-          });
-        }
-      } catch (err) {
-        const isAborted =
-          (err instanceof DOMException && err.name === "AbortError") || controller.signal.aborted;
-
-        if (isAborted) {
+        if (controller.signal.aborted) {
           const stoppedAt = Date.now();
           const stoppedMessages: RuntimeChatMessage[] =
             accumulated.trim().length > 0
@@ -355,14 +318,40 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
               activate: isOnScreen(),
             });
           }
-        } else {
-          const errorMessage =
-            err instanceof Error ? err.message : "Unable to stream reply right now.";
+        } else if (outcome.error) {
+          const failure = outcome.error;
+          setLatestFollowUps(null);
           setMessages((prev) =>
             prev.map((item) =>
-              item.id === assistantId ? { ...item, isStreaming: false, error: errorMessage } : item
+              item.id === assistantId ? { ...item, isStreaming: false, error: failure } : item
             )
           );
+        } else {
+          const finishedAt = Date.now();
+          const completedAssistant: RuntimeChatMessage = {
+            id: assistantId,
+            role: "assistant",
+            content: accumulated,
+            blocks,
+            createdAt: finishedAt,
+            persona,
+            isStreaming: false,
+          };
+          const completedMessages = [...baseMessages, completedAssistant];
+          if (isOnScreen()) {
+            setMessages(completedMessages);
+          }
+
+          if (accumulated.trim().length > 0 && !request.discarded) {
+            saveCompletedTurn({
+              threadId,
+              persona,
+              createdAt,
+              updatedAt: finishedAt,
+              messages: completedMessages,
+              activate: isOnScreen(),
+            });
+          }
         }
       } finally {
         if (isOnScreen()) {
@@ -372,7 +361,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
         }
       }
     },
-    [activeThreadId, apiUrl, clearActiveThread, leaveActiveStream, messages, saveCompletedTurn]
+    [activeThreadId, clearActiveThread, leaveActiveStream, messages, saveCompletedTurn]
   );
 
   const handleAskAi = () => {
@@ -384,6 +373,27 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
     event.preventDefault();
     void submitMessage(draft, activeLens);
   };
+
+  const handleComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) {
+      return;
+    }
+    // Enter never inserts a newline; while a reply streams it is ignored and the draft stays.
+    event.preventDefault();
+    void submitMessage(draft, activeLens);
+  };
+
+  const handleSelectFollowUp = (prompt: string) => {
+    void submitMessage(prompt.slice(0, MAX_MESSAGE_CHARS), activeLens);
+  };
+
+  const lastMessage = messages[messages.length - 1];
+  const showFollowUps =
+    latestFollowUps !== null &&
+    !isStreaming &&
+    lastMessage?.role === "assistant" &&
+    !lastMessage.isStreaming &&
+    !lastMessage.error;
 
   const activeThread = threads.find((item) => item.id === activeThreadId);
   const activeLensInfo = getLensById(activeLens);
@@ -478,14 +488,24 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
                         data-testid="chat-turn-error"
                         className="text-sm text-[var(--fg-muted)]"
                       >
-                        {msg.error}
+                        {msg.error.message}
                       </p>
                     ) : (
                       <SafeProse content={msg.content || (msg.isStreaming ? "Thinking…" : "")} />
                     )}
                     <AdaptiveBlockRegistry blocks={msg.blocks ?? []} />
+                    {msg.role === "assistant" &&
+                      !msg.isStreaming &&
+                      !msg.error &&
+                      msg.content.trim().length > 0 && <CopyReplyButton text={msg.content} />}
                   </article>
                 ))}
+                {showFollowUps && latestFollowUps && (
+                  <FollowUpChips
+                    prompts={latestFollowUps.prompts}
+                    onSelect={handleSelectFollowUp}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -494,15 +514,18 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
             onSubmit={handleFormSubmit}
             className="sticky bottom-4 mx-auto w-full max-w-[780px] rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xs transition-colors focus-within:border-zinc-900 dark:focus-within:border-zinc-300"
           >
-            <div className="flex items-center gap-2 p-2.5">
-              <input
-                type="text"
+            <div className="flex items-end gap-2 p-2.5">
+              <textarea
+                ref={composerRef}
+                rows={1}
+                maxLength={MAX_MESSAGE_CHARS}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={handleComposerKeyDown}
                 placeholder="Ask about experience, projects, or system design…"
                 aria-label="Message composer"
                 data-testid="chat-composer-input"
-                className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-[14px] text-zinc-950 dark:text-zinc-50 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-[14px] text-zinc-950 dark:text-zinc-50 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none"
               />
               {isStreaming ? (
                 <button
