@@ -70,17 +70,17 @@ If no AWS credentials resolve, or Bedrock rejects the call before the first toke
 
 ### Configuration
 
-| Variable | Default | Purpose |
-| :-- | :-- | :-- |
-| `BEDROCK_MODEL_ID` | `us.anthropic.claude-haiku-5-5` | Bedrock model or inference profile |
-| `LLM_MAX_OUTPUT_TOKENS` | `1500` | Output token cap |
-| `AWS_REGION` | `us-east-1` | Bedrock region (Lambda provides it) |
-| `CORS_ORIGINS` | roselle.dev origins, localhost | Allowed origins |
-| `RATE_LIMIT_TABLE` | empty | DynamoDB counter table (key `pk`, TTL `expiresAt`); empty means in-memory in development/test only, otherwise 503 |
-| `RATE_LIMIT_PER_VISITOR` | `10` | Requests per visitor per window |
-| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding window length |
-| `DAILY_REQUEST_CAP` | `500` | Requests accepted per UTC day, all visitors |
-| `TRUST_PROXY_HEADER` | empty | Header with JSON `http.sourceIp` (production: `x-amzn-request-context`); empty uses the client address. `X-Forwarded-For` is never read |
+| Variable                    | Default                         | Purpose                                                                                                                                 |
+| :-------------------------- | :------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------- |
+| `BEDROCK_MODEL_ID`          | `us.anthropic.claude-haiku-5-5` | Bedrock model or inference profile                                                                                                      |
+| `LLM_MAX_OUTPUT_TOKENS`     | `1500`                          | Output token cap                                                                                                                        |
+| `AWS_REGION`                | `us-east-1`                     | Bedrock region (Lambda provides it)                                                                                                     |
+| `CORS_ORIGINS`              | roselle.dev origins, localhost  | Allowed origins                                                                                                                         |
+| `RATE_LIMIT_TABLE`          | empty                           | DynamoDB counter table (key `pk`, TTL `expiresAt`); empty means in-memory in development/test only, otherwise 503                       |
+| `RATE_LIMIT_PER_VISITOR`    | `10`                            | Requests per visitor per window                                                                                                         |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60`                            | Sliding window length                                                                                                                   |
+| `DAILY_REQUEST_CAP`         | `500`                           | Requests accepted per UTC day, all visitors                                                                                             |
+| `TRUST_PROXY_HEADER`        | empty                           | Header with JSON `http.sourceIp` (production: `x-amzn-request-context`); empty uses the client address. `X-Forwarded-For` is never read |
 
 Credentials use the standard AWS chain. Thinking is sent as disabled and no `temperature`, `top_p` or `top_k` is sent. Tests override `get_llm` with `FakeLLM` (`tests/portfolio/conftest.py`), so they need no credentials or network.
 
@@ -95,3 +95,33 @@ Credentials use the standard AWS chain. Thinking is sent as disabled and no `tem
 ## Rate Limits
 
 `POST /api/chat` checks, after body validation and before the model: the per-visitor sliding window (429 `rate_limit_exceeded`, `Retry-After`), then the daily cap (429 `daily_cap_reached`, `Retry-After` until 00:00 UTC). A counter-store failure is 503 `llm_unavailable`. Visitors are keyed by the SHA-256 of their address. The DynamoDB table (`PortfolioChatLimits-${Environment}`) is defined in infrastructure by the deploy story; see `specs/012-portfolio-chat-rate-limits/`.
+
+---
+
+## Deployment (roselle.dev)
+
+> **Launch blocker**: do not point roselle.dev at this stack until `ai_services/src/ai_services/portfolio/services/portfolio_data.json` and `frontendv2/src/lib/portfolio-data.ts` hold verified content. Both currently contain sample data and placeholder markers; this story changes neither. The live-site checks (HTTPS, streaming, desktop and mobile smoke test, production limits, no placeholder content) are done by the site owner after deployment.
+
+### Architecture
+
+- **Frontend**: `frontendv2` on Vercel at `https://roselle.dev` (project root `frontendv2`). Set `NEXT_PUBLIC_API_BASE_URL` to the Function URL **without a trailing slash**.
+- **Backend**: this package on AWS Lambda (Python 3.12) behind a streaming Function URL (`AuthType: NONE`, `InvokeMode: RESPONSE_STREAM`). The browser calls it directly.
+- **Adapter**: the AWS Lambda Web Adapter runs `run.sh` (uvicorn) with `AWS_LWA_INVOKE_MODE=response_stream`. Do not use a buffering adapter such as Mangum, which would deliver the reply all at once.
+- **CORS**: configured only in FastAPI through `CORS_ORIGINS=https://roselle.dev,https://www.roselle.dev`. Do not also set `Cors` on the Function URL: duplicate headers make browsers reject the response.
+- **Function role**: `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the model and its inference profile, plus DynamoDB read and write on the limits table only.
+- **Region**: deploy in `us-east-1`. `AWS_REGION` is reserved by Lambda; never set it in the template.
+
+### Function environment
+
+`BEDROCK_MODEL_ID`, `LLM_MAX_OUTPUT_TOKENS`, `CORS_ORIGINS`, `RATE_LIMIT_TABLE` (reference to the limits table), `RATE_LIMIT_PER_VISITOR`, `RATE_LIMIT_WINDOW_SECONDS`, `DAILY_REQUEST_CAP`, and `TRUST_PROXY_HEADER=x-amzn-request-context`. See the configuration table above and `.env.example`.
+
+### Packaging
+
+`requirements.txt` lists the runtime dependencies and `run.sh` is the Lambda entrypoint. A push to `main` must not deploy `ai_services`; it deploys only when the backend workflow is started by hand.
+
+### Owner checklist
+
+1. Vercel project with root `frontendv2`, `NEXT_PUBLIC_API_BASE_URL` set, DNS for `roselle.dev` pointed at Vercel.
+2. AWS: Bedrock access for Claude Haiku 5.5 and a deploy IAM user that can create DynamoDB tables; add the deploy secrets to GitHub.
+3. Replace sample content with verified content.
+4. Run the backend workflow manually, then check `GET /health` returns 200, a chat reply streams, and the 11th request in a minute (with forged `X-Forwarded-For` and `x-amzn-request-context`) returns 429.
