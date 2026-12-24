@@ -22,6 +22,7 @@ import { FollowUpChips } from "./follow-up-chips";
 import { LensSelectionCanvas } from "./lens-selection-canvas";
 import { LensSidebarSwitcher } from "./lens-sidebar-switcher";
 import { NewChatButton } from "./new-chat-button";
+import { LimitNotice } from "./limit-notice";
 import { ProfileResumeView } from "./profile-resume-view";
 import { ProjectsView } from "./projects-view";
 import { RecentChatsList } from "./recent-chats-list";
@@ -496,7 +497,13 @@ export function PortfolioChatWorkspace() {
                         ? "You"
                         : `Assistant · ${getLensById(msg.persona ?? activeLens).sidebarLabel}`}
                     </p>
-                    {msg.error ? (
+                    {msg.error?.kind === "rate_limited" || msg.error?.kind === "daily_cap" ? (
+                      <LimitNotice
+                        kind={msg.error.kind}
+                        onOpenProfile={() => handleSelectView("profile")}
+                        onOpenProjects={() => handleSelectView("projects")}
+                      />
+                    ) : msg.error ? (
                       <p
                         role="alert"
                         data-testid="chat-turn-error"
