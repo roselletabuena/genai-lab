@@ -76,6 +76,7 @@ export {
   type ProjectCategory,
   type ProjectFilter,
 } from "./portfolio-data";
+export { LimitNotice, type LimitNoticeProps } from "./components/limit-notice";
 export { ProjectsView, type ProjectsViewProps } from "./components/projects-view";
 export { ProfileResumeView, type ProfileResumeViewProps } from "./components/profile-resume-view";
 export {
