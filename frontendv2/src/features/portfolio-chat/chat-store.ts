@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseCareerBlocks, type CareerBlock } from "./adaptive-blocks";
 import type { PersonaId } from "./lens-config";
+import type { ChatError } from "./chat-client";
 
 export const CHAT_STORE_STORAGE_KEY = "roselle-chat-store" as const;
 export const CHAT_STORE_VERSION = 1 as const;
@@ -33,7 +34,7 @@ export type PersistedChatMessage = z.infer<typeof PersistedChatMessageSchema>;
 
 export interface RuntimeChatMessage extends PersistedChatMessage {
   isStreaming?: boolean;
-  error?: string | null;
+  error?: ChatError | null;
 }
 
 export const PersistedChatThreadSchema = z
