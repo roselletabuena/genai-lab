@@ -12,6 +12,7 @@ from ai_services.portfolio.config import Settings
 from ai_services.portfolio.main import create_app
 from ai_services.portfolio.services.chat_stream import BLOCK_MARKER
 from ai_services.portfolio.services.llm import ChatTurn, get_llm
+from ai_services.portfolio.services.rate_limit import InMemoryLimitStore
 
 _DATA: dict[str, Any] = json.loads(
     (
@@ -91,7 +92,7 @@ def make_client(fake_llm: FakeLLM) -> MakeClient:
     """Client for an app whose `get_llm` is overridden (default: the `fake_llm` fixture)."""
 
     def factory(llm: FakeLLM | None = None, settings: Settings | None = None) -> httpx.AsyncClient:
-        app = create_app(settings=settings)
+        app = create_app(settings=settings, limit_store=InMemoryLimitStore())
         app.dependency_overrides[get_llm] = lambda: llm or fake_llm
         return httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
