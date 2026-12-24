@@ -12,7 +12,7 @@ import {
 import { fixtureProfile } from "../fixtures/portfolio-profile";
 
 const render = (profile: PortfolioProfile) =>
-  renderToStaticMarkup(createElement(ProfileResumeView, { profile }));
+  renderToStaticMarkup(createElement(ProfileResumeView, { profile, onAskAi: () => {} }));
 
 const emptyProfile: PortfolioProfile = {
   ...fixtureProfile,
