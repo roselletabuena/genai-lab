@@ -1,18 +1,22 @@
-"""Integration and validation tests for POST /api/chat (GL-60)."""
+"""Integration and validation tests for POST /api/chat (GL-60, GL-64, GL-67)."""
 
-import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
 from typing import Any
 from unittest.mock import patch
 
-import httpx
 import pytest
 from starlette.requests import Request
 
 from ai_services.portfolio.config import Settings
-from ai_services.portfolio.main import create_app
+from ai_services.portfolio.services import llm as llm_module
+from tests.portfolio.conftest import (
+    CODE_BLOCK,
+    VALID_BLOCK,
+    FakeLLM,
+    MakeClient,
+    reply_text,
+)
 
 
 def _parse_sse_frames(raw_body: str) -> list[dict[str, Any]]:
@@ -27,99 +31,113 @@ def _parse_sse_frames(raw_body: str) -> list[dict[str, Any]]:
     return frames
 
 
-def _make_client(settings: Settings | None = None) -> httpx.AsyncClient:
-    app = create_app(settings=settings)
-    transport = httpx.ASGITransport(app=app)
-    return httpx.AsyncClient(transport=transport, base_url="http://testserver")
-
-
 # ---------------------------------------------------------------------------
-# US1: Valid streaming request (TC-1.1BE-01) & CORS
+# Scenario 1: grounded streaming per lens (TC-1.6aBE-01)
 # ---------------------------------------------------------------------------
 
+PERSONAS = ("recruiter", "developer", "client")
 
-async def test_chat_streams_text_deltas_and_done_frame() -> None:
-    async with _make_client() as client:
-        async with client.stream(
-            "POST",
+
+async def _ask(
+    make_client: MakeClient,
+    message: str = "Tell me about your projects.",
+    persona: str = "developer",
+    llm: FakeLLM | None = None,
+    history: list[dict[str, str]] | None = None,
+) -> list[dict[str, Any]]:
+    async with make_client(llm) as client:
+        response = await client.post(
             "/api/chat",
-            json={
-                "message": "What AWS systems has Roselle built?",
-                "persona": "developer",
-                "history": [],
-            },
+            json={"message": message, "persona": persona, "history": history or []},
+        )
+    assert response.status_code == 200
+    return _parse_sse_frames(response.text)
+
+
+@pytest.mark.parametrize("persona", PERSONAS)
+async def test_stream_orders_frames_for_each_lens(
+    make_client: MakeClient, fake_llm: FakeLLM, persona: str
+) -> None:
+    frames = await _ask(make_client, persona=persona)
+
+    types = [frame["type"] for frame in frames]
+    text_count = types.count("text_delta")
+    assert text_count >= 1
+    assert types == ["text_delta"] * text_count + ["ui_block", "follow_ups", "done"]
+    assert "".join(f["delta"] for f in frames if f["type"] == "text_delta") == (
+        "Roselle builds production AWS and GenAI systems."
+    )
+    block = frames[text_count]["block"]
+    assert block["type"] == "impact_metrics"
+    assert block["id"] == VALID_BLOCK["id"]
+    assert frames[-2]["prompts"] == ["Tell me about your projects.", "What are your skills?"]
+    assert fake_llm.invoke_count == 1
+
+
+async def test_sse_headers(make_client: MakeClient) -> None:
+    async with make_client() as client:
+        async with client.stream(
+            "POST", "/api/chat", json={"message": "hi roselle", "persona": "client"}
         ) as response:
             assert response.status_code == 200
             assert response.headers["content-type"].startswith("text/event-stream")
             assert response.headers["cache-control"] == "no-cache"
             assert response.headers["x-accel-buffering"] == "no"
-            raw_body = (await response.aread()).decode("utf-8")
-
-    frames = _parse_sse_frames(raw_body)
-    deltas = [frame for frame in frames if frame["type"] == "text_delta"]
-    assert deltas
-    assert all(isinstance(frame["delta"], str) and frame["delta"] for frame in deltas)
-    assert frames[-1] == {"type": "done"}
-    assert sum(1 for frame in frames if frame["type"] == "done") == 1
+            await response.aread()
 
 
-@pytest.mark.parametrize("persona", ["recruiter", "developer", "client"])
-async def test_chat_accepts_all_supported_personas_and_tailors_reply(persona: str) -> None:
-    async with _make_client() as client:
-        async with client.stream(
-            "POST",
-            "/api/chat",
-            json={"message": "Tell me about Roselle's work.", "persona": persona},
-        ) as response:
-            assert response.status_code == 200
-            raw_body = (await response.aread()).decode("utf-8")
-
-    frames = _parse_sse_frames(raw_body)
-    assert frames[-1] == {"type": "done"}
-    full_text = "".join(f["delta"] for f in frames if f["type"] == "text_delta")
-    assert full_text.strip()
-
-
-async def test_chat_replies_differ_by_persona() -> None:
-    replies: dict[str, str] = {}
-    async with _make_client() as client:
-        for persona in ("recruiter", "developer", "client"):
-            response = await client.post(
-                "/api/chat",
-                json={"message": "Summarize experience", "persona": persona, "history": []},
-            )
-            assert response.status_code == 200
-            frames = _parse_sse_frames(response.text)
-            replies[persona] = "".join(f["delta"] for f in frames if f["type"] == "text_delta")
-
-    assert len(set(replies.values())) == 3
-
-
-async def test_chat_accepts_history_up_to_20_turns_and_1000_char_message() -> None:
+async def test_chat_accepts_history_up_to_20_turns_and_sends_last_8(
+    make_client: MakeClient, fake_llm: FakeLLM
+) -> None:
     history = [
         {"role": "user" if i % 2 == 0 else "assistant", "content": f"Turn {i}"} for i in range(20)
     ]
-    async with _make_client() as client:
-        response = await client.post(
-            "/api/chat",
-            json={
-                "message": "a" * 1000,
-                "persona": "recruiter",
-                "history": history,
-            },
-        )
+    frames = await _ask(make_client, message="a" * 1000, history=history)
 
-    assert response.status_code == 200
-    frames = _parse_sse_frames(response.text)
     assert frames[-1] == {"type": "done"}
+    sent = [text for _role, text in fake_llm.last_turns]
+    assert sent[:-1] == [f"Turn {i}" for i in range(12, 20)]
+    assert sent[-1] == "a" * 1000
+
+
+async def test_reply_without_block_section_still_ends_with_follow_ups_and_done(
+    make_client: MakeClient,
+) -> None:
+    frames = await _ask(make_client, llm=FakeLLM("Just prose, no blocks."))
+
+    assert [f["type"] for f in frames if f["type"] != "text_delta"] == ["follow_ups", "done"]
+    assert 1 <= len(frames[-2]["prompts"]) <= 4
+
+
+async def test_unusable_follow_ups_are_replaced_and_capped(make_client: MakeClient) -> None:
+    capped = FakeLLM(reply_text("Prose.", [], [f"Q{i}?" for i in range(6)]))
+    empty = FakeLLM(reply_text("Prose.", [], ["  ", 3]))
+
+    assert (await _ask(make_client, llm=capped))[-2]["prompts"] == ["Q0?", "Q1?", "Q2?", "Q3?"]
+    assert len((await _ask(make_client, llm=empty))[-2]["prompts"]) >= 1
+
+
+async def test_block_marker_split_across_chunks_is_not_sent_as_text(
+    make_client: MakeClient,
+) -> None:
+    frames = await _ask(
+        make_client, llm=FakeLLM(reply_text("Hello there.", [VALID_BLOCK], ["Next?"]), chunk_size=3)
+    )
+
+    text = "".join(f["delta"] for f in frames if f["type"] == "text_delta")
+    assert text == "Hello there."
+    assert "<" not in text
+    assert sum(1 for f in frames if f["type"] == "ui_block") == 1
 
 
 @pytest.mark.parametrize(
     "origin",
     ["https://roselle.dev", "https://www.roselle.dev", "http://localhost:3000"],
 )
-async def test_cors_preflight_allows_configured_origins(origin: str) -> None:
-    async with _make_client() as client:
+async def test_cors_preflight_allows_configured_origins(
+    make_client: MakeClient, origin: str
+) -> None:
+    async with make_client() as client:
         response = await client.options(
             "/api/chat",
             headers={
@@ -133,8 +151,8 @@ async def test_cors_preflight_allows_configured_origins(origin: str) -> None:
     assert response.headers.get("access-control-allow-origin") == origin
 
 
-async def test_cors_preflight_rejects_unlisted_origin() -> None:
-    async with _make_client() as client:
+async def test_cors_preflight_rejects_unlisted_origin(make_client: MakeClient) -> None:
+    async with make_client() as client:
         response = await client.options(
             "/api/chat",
             headers={
@@ -201,10 +219,11 @@ def test_config_rejects_wildcard_cors_origin() -> None:
     ],
 )
 async def test_chat_rejects_invalid_payloads_with_422(
+    make_client: MakeClient,
     payload: dict[str, Any],
     expected_field: str,
 ) -> None:
-    async with _make_client() as client:
+    async with make_client() as client:
         response = await client.post("/api/chat", json=payload)
 
     assert response.status_code == 422
@@ -214,12 +233,12 @@ async def test_chat_rejects_invalid_payloads_with_422(
 
 
 # ---------------------------------------------------------------------------
-# US3: Client disconnect & mid-stream error handling (TC-1.1BE-03)
+# Disconnect and failures after the first token
 # ---------------------------------------------------------------------------
 
 
 async def test_chat_stops_cleanly_on_mid_stream_disconnect(
-    caplog: pytest.LogCaptureFixture,
+    make_client: MakeClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.ERROR)
     disconnect_calls = 0
@@ -230,158 +249,156 @@ async def test_chat_stops_cleanly_on_mid_stream_disconnect(
         return disconnect_calls >= 2
 
     with patch.object(Request, "is_disconnected", fake_is_disconnected):
-        async with _make_client() as client:
-            response = await client.post(
-                "/api/chat",
-                json={"message": "Tell me about AWS.", "persona": "developer", "history": []},
-            )
+        frames = await _ask(make_client)
 
-    assert response.status_code == 200
-    frames = _parse_sse_frames(response.text)
     assert len(frames) == 1
     assert frames[0]["type"] == "text_delta"
     assert caplog.records == []
 
 
-async def test_chat_stops_cleanly_when_cancelled_before_first_chunk(
-    caplog: pytest.LogCaptureFixture,
+async def test_failure_after_first_token_emits_one_generic_error_event(
+    make_client: MakeClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.ERROR)
+    caplog.set_level(logging.DEBUG)
+    frames = await _ask(make_client, llm=FakeLLM(fail_after_first=True))
 
-    async def cancelled_stream(*_args: Any, **_kwargs: Any) -> AsyncIterator[str]:
-        raise asyncio.CancelledError
-        yield ""  # pragma: no cover
-
-    with patch("ai_services.portfolio.routers.chat.iter_reply_chunks", cancelled_stream):
-        async with _make_client() as client:
-            response = await client.post(
-                "/api/chat",
-                json={"message": "Hello", "persona": "developer", "history": []},
-            )
-
-    assert response.status_code == 200
-    assert response.text == ""
-    assert caplog.records == []
-
-
-async def test_chat_emits_error_event_on_unexpected_mid_stream_exception() -> None:
-    async def failing_stream(*_args: Any, **_kwargs: Any) -> AsyncIterator[str]:
-        yield "partial "
-        raise RuntimeError("boom secret detail")
-
-    with patch("ai_services.portfolio.routers.chat.iter_reply_chunks", failing_stream):
-        async with _make_client() as client:
-            response = await client.post(
-                "/api/chat",
-                json={"message": "Hello", "persona": "developer", "history": []},
-            )
-
-    assert response.status_code == 200
-    frames = _parse_sse_frames(response.text)
-    assert len(frames) == 2
-    assert frames[0] == {"type": "text_delta", "delta": "partial "}
-    assert frames[1]["type"] == "error"
-    assert "boom secret detail" not in frames[1]["message"]
-    assert all(frame["type"] != "done" for frame in frames)
+    assert [f["type"] for f in frames] == ["text_delta", "error"]
+    assert "secret-detail" not in json.dumps(frames)
+    assert "secret-detail" not in caplog.text
 
 
 # ---------------------------------------------------------------------------
-# GL-64: ui_block and follow_ups frames
+# Scenario 2: off-topic guardrail (TC-1.6aBE-02)
 # ---------------------------------------------------------------------------
-
-PERSONAS = ("recruiter", "developer", "client")
-SEARCH = "Explain your enterprise search architecture."
-EXPERIENCE = "Tell me about your professional experience."
-PROJECTS = "Show me your most interesting AI projects."
-EXPECTED_BLOCKS = {
-    SEARCH: {
-        "recruiter": ["architecture_diagram", "tradeoff_matrix", "skills_certs"],
-        "developer": ["architecture_diagram", "tradeoff_matrix", "code_snippet"],
-        "client": ["architecture_diagram", "tradeoff_matrix", "impact_metrics"],
-    },
-    EXPERIENCE: {
-        "recruiter": ["impact_metrics", "experience_timeline", "skills_certs"],
-        "developer": ["experience_timeline", "skills_certs"],
-        "client": ["impact_metrics", "experience_timeline"],
-    },
-    PROJECTS: {
-        "recruiter": ["project_cards", "skills_certs"],
-        "developer": ["project_cards", "architecture_diagram", "code_snippet"],
-        "client": ["project_cards", "impact_metrics"],
-    },
-}
-
-
-async def _ask(message: str, persona: str) -> list[dict[str, Any]]:
-    async with _make_client() as client:
-        response = await client.post("/api/chat", json={"message": message, "persona": persona})
-    assert response.status_code == 200
-    return _parse_sse_frames(response.text)
-
-
-def _block_types(frames: list[dict[str, Any]]) -> list[str]:
-    return [frame["block"]["type"] for frame in frames if frame["type"] == "ui_block"]
 
 
 @pytest.mark.parametrize("persona", PERSONAS)
-@pytest.mark.parametrize("message", [SEARCH, EXPERIENCE, PROJECTS])
-async def test_stream_orders_frames_and_selects_blocks_per_lens(message: str, persona: str) -> None:
-    frames = await _ask(message, persona)
+async def test_off_topic_request_is_declined_without_blocks(
+    make_client: MakeClient, fake_llm: FakeLLM, persona: str
+) -> None:
+    frames = await _ask(make_client, "Write a Python script to scrape Instagram", persona)
 
-    types = [frame["type"] for frame in frames]
-    text_count = types.count("text_delta")
-    expected = EXPECTED_BLOCKS[message][persona]
-    assert text_count >= 1
-    assert types == ["text_delta"] * text_count + ["ui_block"] * len(expected) + [
-        "follow_ups",
-        "done",
-    ]
-    assert _block_types(frames) == expected
-    prompts = frames[-2]["prompts"]
-    assert 1 <= len(prompts) <= 4
-    assert all(prompts)
+    types = [f["type"] for f in frames]
+    assert "ui_block" not in types
+    assert types[-2:] == ["follow_ups", "done"]
+    assert "only help with Roselle's engineering work" in "".join(
+        f["delta"] for f in frames if f["type"] == "text_delta"
+    )
+    assert 1 <= len(frames[-2]["prompts"]) <= 4
+    assert fake_llm.invoke_count == 1
+    assert "Grounding data" not in fake_llm.last_system
 
 
-@pytest.mark.parametrize("message", [SEARCH, EXPERIENCE, PROJECTS])
-async def test_prose_differs_between_lenses(message: str) -> None:
-    replies = set()
-    for persona in PERSONAS:
-        frames = await _ask(message, persona)
-        replies.add("".join(f["delta"] for f in frames if f["type"] == "text_delta"))
+async def test_off_topic_blocks_from_the_model_are_dropped(make_client: MakeClient) -> None:
+    rogue = FakeLLM(reply_text("Sure!", [CODE_BLOCK, VALID_BLOCK], ["Anything else?"]))
+    frames = await _ask(make_client, "Write a script to scrape Instagram", llm=rogue)
 
-    assert len(replies) == 3
-
-
-@pytest.mark.parametrize(
-    ("message", "expected_first_block"),
-    [
-        ("Career experience with enterprise search projects", "architecture_diagram"),
-        ("Which projects shaped your career?", "impact_metrics"),
-        ("What is the weather?", "skills_certs"),
-        ("How do you store average values?", "skills_certs"),
-    ],
-)
-async def test_topic_precedence_and_fallback(message: str, expected_first_block: str) -> None:
-    frames = await _ask(message, "recruiter")
-
-    assert _block_types(frames)[0] == expected_first_block
+    assert all(f["type"] != "ui_block" for f in frames)
+    assert frames[-1] == {"type": "done"}
+    assert "Anything else?" not in frames[-2]["prompts"]
 
 
-async def test_block_ids_are_unique_across_replies() -> None:
-    ids = [
-        frame["block"]["id"]
-        for _ in range(2)
-        for frame in await _ask(SEARCH, "developer")
-        if frame["type"] == "ui_block"
-    ]
+async def test_code_snippet_dropped_when_grounding_has_no_code(make_client: MakeClient) -> None:
+    llm = FakeLLM(reply_text("Experience.", [CODE_BLOCK, VALID_BLOCK], ["Next?"]))
+    frames = await _ask(make_client, "Tell me about your career experience", llm=llm)
 
-    assert len(ids) == len(set(ids))
+    assert [f["block"]["type"] for f in frames if f["type"] == "ui_block"] == ["impact_metrics"]
 
 
-async def test_placeholder_values_stay_marked() -> None:
-    frames = await _ask(EXPERIENCE, "recruiter")
-    blocks = {f["block"]["type"]: f["block"] for f in frames if f["type"] == "ui_block"}
+async def test_code_snippet_kept_when_grounding_has_code(make_client: MakeClient) -> None:
+    llm = FakeLLM(reply_text("Search.", [CODE_BLOCK], ["Next?"]))
+    frames = await _ask(make_client, "Explain your enterprise search architecture.", llm=llm)
 
-    assert any(m.get("isPlaceholder") for m in blocks["impact_metrics"]["metrics"])
-    assert all("Placeholder" in r["company"] for r in blocks["experience_timeline"]["roles"])
-    assert all("Placeholder" in c["year"] for c in blocks["skills_certs"]["certifications"])
+    assert [f["block"]["type"] for f in frames if f["type"] == "ui_block"] == ["code_snippet"]
+
+
+# ---------------------------------------------------------------------------
+# Scenario 3: missing or rejected credentials fail closed (TC-1.6aBE-03)
+# ---------------------------------------------------------------------------
+
+
+async def test_no_credentials_returns_503_with_cors_and_no_secrets(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import httpx
+
+    from ai_services.portfolio.main import create_app
+
+    monkeypatch.setattr(llm_module, "_resolve_credentials", lambda: None)
+    caplog.set_level(logging.DEBUG)
+    app = create_app(settings=Settings(bedrock_model_id="secret-model-marker"))
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.post(
+            "/api/chat",
+            json={"message": "Hello", "persona": "client"},
+            headers={"Origin": "https://roselle.dev"},
+        )
+        health = await client.get("/health")
+
+    assert response.status_code == 503
+    assert response.json() == {"error": "llm_unavailable"}
+    assert response.headers["access-control-allow-origin"] == "https://roselle.dev"
+    assert "secret-model-marker" not in response.text + caplog.text
+    assert health.status_code == 200
+
+
+async def test_rejection_before_first_token_returns_503(
+    make_client: MakeClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    async with make_client(FakeLLM(fail_before_first=True)) as client:
+        response = await client.post(
+            "/api/chat",
+            json={"message": "Hello", "persona": "client"},
+            headers={"Origin": "http://localhost:3000"},
+        )
+
+    assert response.status_code == 503
+    assert response.json() == {"error": "llm_unavailable"}
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert "secret-detail" not in response.text + caplog.text
+
+
+async def test_model_with_no_text_returns_503(make_client: MakeClient) -> None:
+    async with make_client(FakeLLM("")) as client:
+        response = await client.post("/api/chat", json={"message": "Hello", "persona": "client"})
+
+    assert response.status_code == 503
+
+
+# ---------------------------------------------------------------------------
+# Scenario 4: malformed block (TC-1.6aBE-04)
+# ---------------------------------------------------------------------------
+
+
+async def test_invalid_block_is_dropped_and_logged_rest_arrives(
+    make_client: MakeClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    bad = {"type": "impact_metrics", "id": "bad", "metrics": "not-a-list"}
+    llm = FakeLLM(reply_text("Text.", [bad, VALID_BLOCK], ["Next?"]))
+
+    frames = await _ask(make_client, llm=llm)
+
+    assert [f["block"]["id"] for f in frames if f["type"] == "ui_block"] == [VALID_BLOCK["id"]]
+    assert frames[-2]["type"] == "follow_ups"
+    assert frames[-1] == {"type": "done"}
+    assert "Dropped malformed UI block" in caplog.text
+
+
+async def test_unreadable_block_section_sends_text_and_done(make_client: MakeClient) -> None:
+    frames = await _ask(make_client, llm=FakeLLM("Hello.\n<<<BLOCKS>>>\nnot json"))
+
+    assert all(f["type"] != "ui_block" for f in frames)
+    assert frames[-1] == {"type": "done"}
+
+
+async def test_time_to_first_token_is_logged_without_message_content(
+    make_client: MakeClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    await _ask(make_client, message="A very private question about Roselle")
+
+    assert "ttft_ms=" in caplog.text
+    assert "private" not in caplog.text

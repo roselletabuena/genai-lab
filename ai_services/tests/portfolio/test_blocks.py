@@ -11,7 +11,8 @@ from starlette.requests import Request
 
 from ai_services.portfolio.blocks import validate_block
 from ai_services.portfolio.main import create_app
-from ai_services.portfolio.services.chat_stream import ReplyPlan
+from ai_services.portfolio.services.llm import get_llm
+from tests.portfolio.conftest import FakeLLM, reply_text
 
 VALID_BLOCKS: list[dict[str, Any]] = [
     {
@@ -118,13 +119,16 @@ def test_rejected_block_is_logged_without_its_content(caplog: pytest.LogCaptureF
     assert "secret" not in caplog.text
 
 
-async def _post(plan: ReplyPlan) -> tuple[int, list[dict[str, Any]]]:
-    transport = httpx.ASGITransport(app=create_app())
-    with patch("ai_services.portfolio.routers.chat.plan_reply", return_value=plan):
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            response = await client.post(
-                "/api/chat", json={"message": "Hello", "persona": "developer"}
-            )
+async def _post(blocks: tuple[Any, ...]) -> tuple[int, list[dict[str, Any]]]:
+    app = create_app()
+    app.dependency_overrides[get_llm] = lambda: FakeLLM(
+        reply_text("prose", list(blocks), ["Next?"])
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.post(
+            "/api/chat", json={"message": "Show me your projects", "persona": "developer"}
+        )
     frames = [json.loads(f[len("data: ") :]) for f in response.text.split("\n\n") if f]
     return response.status_code, frames
 
@@ -139,11 +143,11 @@ async def _post(plan: ReplyPlan) -> tuple[int, list[dict[str, Any]]]:
 async def test_stream_drops_bad_blocks_and_still_finishes(
     blocks: tuple[Any, ...], expected_ids: list[str]
 ) -> None:
-    status, frames = await _post(ReplyPlan(chunks=("prose",), blocks=blocks, follow_ups=("Next?",)))
+    status, frames = await _post(blocks)
 
     assert status == 200
     assert [f["block"]["id"] for f in frames if f["type"] == "ui_block"] == expected_ids
-    assert frames[0] == {"type": "text_delta", "delta": "prose"}
+    assert "".join(f["delta"] for f in frames if f["type"] == "text_delta") == "prose"
     assert frames[-2:] == [{"type": "follow_ups", "prompts": ["Next?"]}, {"type": "done"}]
 
 
@@ -156,9 +160,8 @@ async def test_disconnect_during_blocks_stops_quietly(caplog: pytest.LogCaptureF
         calls += 1
         return calls >= 3
 
-    plan = ReplyPlan(chunks=("prose",), blocks=tuple(VALID_BLOCKS), follow_ups=("Next?",))
     with patch.object(Request, "is_disconnected", fake_is_disconnected):
-        _, frames = await _post(plan)
+        _, frames = await _post(tuple(VALID_BLOCKS))
 
     assert [f["type"] for f in frames] == ["text_delta", "ui_block"]
     assert caplog.records == []
