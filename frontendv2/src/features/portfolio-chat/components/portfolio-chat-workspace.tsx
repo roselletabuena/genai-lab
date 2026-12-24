@@ -3,11 +3,13 @@
 import { useCallback, useRef, useState } from "react";
 import { ArrowUp, Sparkles, Square } from "lucide-react";
 import { WorkspaceShell } from "@/features/workspace-shell";
+import { appendBlock, type CareerBlock } from "../adaptive-blocks";
 import {
   buildOutgoingHistory,
   type OutgoingHistoryTurn,
   type RuntimeChatMessage,
 } from "../chat-store";
+import { readChatStream, type ChatStreamHandlers } from "../chat-stream";
 import { useChatStore } from "../hooks/use-chat-store";
 import { getLensById, type PersonaId } from "../lens-config";
 import {
@@ -17,9 +19,11 @@ import {
   selectLensInline,
   type LensState,
 } from "../lens-state";
+import { AdaptiveBlockRegistry } from "./blocks/adaptive-block-registry";
 import { LensSelectionCanvas } from "./lens-selection-canvas";
 import { LensSidebarSwitcher } from "./lens-sidebar-switcher";
 import { RecentChatsList } from "./recent-chats-list";
+import { SafeProse } from "./safe-prose";
 
 export interface PortfolioChatWorkspaceProps {
   apiUrl?: string;
@@ -36,7 +40,7 @@ async function streamChatReply(
     history: OutgoingHistoryTurn[];
   },
   signal: AbortSignal,
-  onDelta: (delta: string) => void
+  handlers: ChatStreamHandlers
 ): Promise<void> {
   const response = await fetch(apiUrl, {
     method: "POST",
@@ -49,46 +53,8 @@ async function streamChatReply(
     throw new Error(`Chat request failed (${response.status})`);
   }
 
-  if (!response.body) {
-    return;
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    buffer += decoder.decode(value, { stream: true });
-    const frames = buffer.split("\n\n");
-    buffer = frames.pop() ?? "";
-
-    for (const frame of frames) {
-      const line = frame.split("\n").find((entry) => entry.startsWith("data:"));
-      if (!line) {
-        continue;
-      }
-      const rawJson = line.slice(5).trim();
-      if (!rawJson) {
-        continue;
-      }
-      try {
-        const event = JSON.parse(rawJson) as { type?: string; delta?: string; message?: string };
-        if (event.type === "text_delta" && typeof event.delta === "string") {
-          onDelta(event.delta);
-        } else if (event.type === "error") {
-          throw new Error(event.message ?? "Stream error");
-        }
-      } catch (err) {
-        if (err instanceof SyntaxError) {
-          continue;
-        }
-        throw err;
-      }
-    }
+  if (response.body) {
+    await readChatStream(response.body, handlers);
   }
 }
 
@@ -199,6 +165,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
       // Opening another thread clears the ref; this turn must then leave the canvas alone.
       const isOnScreen = () => abortControllerRef.current === controller;
       let accumulated = "";
+      let blocks: CareerBlock[] = [];
 
       try {
         await streamChatReply(
@@ -209,13 +176,21 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
             history: priorCompleted,
           },
           controller.signal,
-          (delta) => {
-            accumulated += delta;
-            setMessages((prev) =>
-              prev.map((item) =>
-                item.id === assistantId ? { ...item, content: accumulated } : item
-              )
-            );
+          {
+            onDelta: (delta) => {
+              accumulated += delta;
+              setMessages((prev) =>
+                prev.map((item) =>
+                  item.id === assistantId ? { ...item, content: accumulated } : item
+                )
+              );
+            },
+            onBlock: (block) => {
+              blocks = appendBlock(blocks, block);
+              setMessages((prev) =>
+                prev.map((item) => (item.id === assistantId ? { ...item, blocks } : item))
+              );
+            },
           }
         );
 
@@ -224,6 +199,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
           id: assistantId,
           role: "assistant",
           content: accumulated,
+          blocks,
           createdAt: finishedAt,
           persona,
           isStreaming: false,
@@ -257,6 +233,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
                     id: assistantId,
                     role: "assistant",
                     content: accumulated,
+                    blocks,
                     createdAt: stoppedAt,
                     persona,
                     isStreaming: false,
@@ -359,7 +336,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
                     "rounded-lg border px-4 py-3 text-sm leading-6",
                     msg.role === "user"
                       ? "ml-auto max-w-[85%] border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--fg-primary)]"
-                      : "mr-auto max-w-[92%] border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-primary)]",
+                      : "mr-auto w-full sm:max-w-[92%] border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-primary)]",
                   ].join(" ")}
                 >
                   <p className="mb-1 font-mono text-[11px] uppercase tracking-wider text-[var(--fg-muted)]">
@@ -376,10 +353,9 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
                       {msg.error}
                     </p>
                   ) : (
-                    <p className="whitespace-pre-wrap">
-                      {msg.content || (msg.isStreaming ? "Thinking…" : "")}
-                    </p>
+                    <SafeProse content={msg.content || (msg.isStreaming ? "Thinking…" : "")} />
                   )}
+                  <AdaptiveBlockRegistry blocks={msg.blocks ?? []} />
                 </article>
               ))}
             </div>
