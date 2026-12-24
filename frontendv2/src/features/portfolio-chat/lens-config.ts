@@ -139,6 +139,9 @@ export const LENS_CONFIG: readonly [ExplorationLens, ExplorationLens, Exploratio
   },
 ] as const;
 
+/** The question "Ask AI about my experience" sends, whichever lens is selected. */
+export const CAREER_OVERVIEW_PROMPT = LENS_CONFIG[0].prompts[0].prompt;
+
 export function getLensById(id: PersonaId): ExplorationLens {
   const match = LENS_CONFIG.find((lens) => lens.id === id);
   return match ?? LENS_CONFIG[0];

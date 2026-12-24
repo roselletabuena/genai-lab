@@ -33,6 +33,8 @@ export interface UseChatStoreResult {
     messages: PersistedChatMessage[];
     persona: PersonaId;
   } | null;
+  /** Leaves every saved thread unselected so the next turn starts a new one. */
+  clearActiveThread: () => void;
 }
 
 export function useChatStore(): UseChatStoreResult {
@@ -97,11 +99,14 @@ export function useChatStore(): UseChatStoreResult {
     [threads]
   );
 
+  const clearActiveThread = useCallback(() => setActiveThreadId(null), []);
+
   return {
     threads,
     activeThreadId,
     isHydrated,
     saveCompletedTurn,
     selectThread,
+    clearActiveThread,
   };
 }

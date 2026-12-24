@@ -1,4 +1,5 @@
 export {
+  CAREER_OVERVIEW_PROMPT,
   DEFAULT_PERSONA,
   getLensById,
   LENS_CONFIG,
