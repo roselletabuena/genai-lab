@@ -19,6 +19,8 @@ import {
   upsertStoredThread,
   writeChatStore,
 } from "../../src/features/portfolio-chat/chat-store";
+import { parseCareerBlocks } from "../../src/features/portfolio-chat/adaptive-blocks";
+import { metricsBlock } from "../fixtures/career-blocks";
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
   const map = new Map<string, string>(Object.entries(initial));
@@ -561,5 +563,30 @@ describe("unanswered turns (Edge case: failed turn with no assistant reply)", ()
       { role: "user", content: "Answered question" },
       { role: "assistant", content: "Answer" },
     ]);
+  });
+});
+
+describe("career block persistence (GL-65)", () => {
+  const reply = {
+    id: "a1",
+    role: "assistant" as const,
+    content: "Summary",
+    createdAt: 2,
+  };
+
+  it("saves blocks with the reply and omits the field when there are none", () => {
+    const blocks = parseCareerBlocks([metricsBlock]);
+    assert.deepEqual(toPersistedMessage({ ...reply, blocks })?.blocks, blocks);
+    assert.equal("blocks" in toPersistedMessage({ ...reply, blocks: [] })!, false);
+  });
+
+  it("drops tampered stored blocks but keeps the text", () => {
+    const parsed = PersistedChatMessageSchema.parse({
+      ...reply,
+      blocks: [{ type: "impact_metrics" }, metricsBlock],
+    });
+    assert.equal(parsed.content, "Summary");
+    assert.deepEqual(parsed.blocks, [metricsBlock]);
+    assert.equal(PersistedChatMessageSchema.parse({ ...reply, blocks: "junk" }).content, "Summary");
   });
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseCareerBlocks, type CareerBlock } from "./adaptive-blocks";
 import type { PersonaId } from "./lens-config";
 
 export const CHAT_STORE_STORAGE_KEY = "roselle-chat-store" as const;
@@ -21,6 +22,11 @@ export const PersistedChatMessageSchema = z.object({
   createdAt: z.number().int().nonnegative(),
   // Lens the turn was asked under; absent on threads saved before it was recorded.
   persona: PersonaIdSchema.optional().catch(undefined),
+  // Re-validated on every read: browser storage can be edited by hand.
+  blocks: z
+    .unknown()
+    .transform((value): CareerBlock[] => parseCareerBlocks(value))
+    .optional(),
 });
 
 export type PersistedChatMessage = z.infer<typeof PersistedChatMessageSchema>;
@@ -155,6 +161,7 @@ export function toPersistedMessage(message: RuntimeChatMessage): PersistedChatMe
     content: message.content,
     createdAt: message.createdAt,
     ...(message.persona ? { persona: message.persona } : {}),
+    ...(message.blocks?.length ? { blocks: message.blocks } : {}),
   };
 }
 
