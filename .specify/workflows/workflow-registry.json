@@ -13,7 +13,7 @@
       "name": "Automated Jira Spec-Kit Pipeline",
       "version": "1.1.0",
       "description": "Runs worktree check \u2192 specify \u2192 clarify (always recommendation) \u2192 spec readiness gate (Status: Ready) \u2192 plan \u2192 tasks \u2192 analyze (+ remediation gate) \u2192 implement \u2192 verify",
-      "source": ".agents\\skills\\speckit-workflow\\resources\\workflow.yml",
+      "source": ".agents\\skills\\speckit\\resources\\workflow.yml",
       "installed_at": "2026-12-23T17:07:53.326932+00:00",
       "updated_at": "2026-12-23T17:07:53.326932+00:00"
     }
