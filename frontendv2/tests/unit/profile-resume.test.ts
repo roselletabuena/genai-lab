@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseCareerBlock } from "../../src/features/portfolio-chat/adaptive-blocks";
+import { copyToClipboard } from "../../src/features/portfolio-chat/clipboard";
 import { ProfileResumeView } from "../../src/features/portfolio-chat/components/profile-resume-view";
 import {
   PORTFOLIO_PROFILE,
@@ -105,5 +106,22 @@ describe("PORTFOLIO_PROFILE dataset (GL-66)", () => {
         certifications: certifications.length > 0 ? certifications : fixtureProfile.certifications,
       })
     );
+  });
+});
+
+describe("copyToClipboard (GL-66)", () => {
+  it("writes the address to the clipboard (TC-1.5a-02)", async () => {
+    const written: string[] = [];
+    const clipboard = { writeText: async (text: string) => void written.push(text) };
+
+    assert.equal(await copyToClipboard("hello@roselle.dev", clipboard), true);
+    assert.deepEqual(written, ["hello@roselle.dev"]);
+  });
+
+  it("reports failure when the browser refuses or has no clipboard", async () => {
+    const refusing = { writeText: async () => Promise.reject(new Error("denied")) };
+
+    assert.equal(await copyToClipboard("hello@roselle.dev", refusing), false);
+    assert.equal(await copyToClipboard("hello@roselle.dev", undefined), false);
   });
 });
