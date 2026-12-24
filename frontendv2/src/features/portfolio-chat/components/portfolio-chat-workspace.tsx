@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, Sparkles, Square } from "lucide-react";
 import { WorkspaceShell } from "@/features/workspace-shell";
 import { appendBlock, type CareerBlock } from "../adaptive-blocks";
@@ -23,6 +23,7 @@ import { PORTFOLIO_PROFILE } from "../portfolio-data";
 import { AdaptiveBlockRegistry } from "./blocks/adaptive-block-registry";
 import { LensSelectionCanvas } from "./lens-selection-canvas";
 import { LensSidebarSwitcher } from "./lens-sidebar-switcher";
+import { NewChatButton } from "./new-chat-button";
 import { ProfileResumeView } from "./profile-resume-view";
 import { RecentChatsList } from "./recent-chats-list";
 import { SafeProse } from "./safe-prose";
@@ -61,9 +62,23 @@ async function streamChatReply(
   }
 }
 
+interface ActiveRequest {
+  threadId: string;
+  controller: AbortController;
+  /** Set when the thread was deleted or cleared: the aborted turn must save nothing. */
+  discarded: boolean;
+}
+
 export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWorkspaceProps) {
-  const { threads, activeThreadId, saveCompletedTurn, selectThread, clearActiveThread } =
-    useChatStore();
+  const {
+    threads,
+    activeThreadId,
+    saveCompletedTurn,
+    selectThread,
+    clearActiveThread,
+    deleteThread,
+    clearHistory,
+  } = useChatStore();
   const [lensState, setLensState] = useState<LensState>(() => createInitialLensState());
   const { activeLens } = lensState;
   const [messages, setMessages] = useState<RuntimeChatMessage[]>([]);
@@ -74,13 +89,79 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
   const counterRef = useRef(0);
   const threadCreatedAtRef = useRef<number | null>(null);
   const currentThreadIdRef = useRef<string | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const activeRequestRef = useRef<ActiveRequest | null>(null);
   const inFlightLockRef = useRef(false);
 
   const nextId = (prefix: string) => {
     counterRef.current += 1;
     return `${prefix}_${Date.now()}_${counterRef.current}`;
   };
+
+  /** 'keep' saves the partial reply (Stop); 'discard' aborts and saves nothing (delete, clear). */
+  const abortActiveStream = useCallback((mode: "keep" | "discard") => {
+    const request = activeRequestRef.current;
+    if (!request) {
+      return;
+    }
+    if (mode === "discard") {
+      request.discarded = true;
+    }
+    request.controller.abort();
+  }, []);
+
+  /** Aborts the stream and detaches it so it no longer touches the canvas. */
+  const leaveActiveStream = useCallback(
+    (mode: "keep" | "discard") => {
+      abortActiveStream(mode);
+      activeRequestRef.current = null;
+      inFlightLockRef.current = false;
+      setIsStreaming(false);
+    },
+    [abortActiveStream]
+  );
+
+  const resetToNewChat = useCallback(() => {
+    currentThreadIdRef.current = null;
+    threadCreatedAtRef.current = null;
+    setMessages([]);
+    clearActiveThread();
+  }, [clearActiveThread]);
+
+  const handleNewChat = useCallback(() => {
+    setView("chat");
+    leaveActiveStream("keep");
+    resetToNewChat();
+  }, [leaveActiveStream, resetToNewChat]);
+
+  const handleDeleteThread = useCallback(
+    (threadId: string) => {
+      if (activeRequestRef.current?.threadId === threadId) {
+        leaveActiveStream("discard");
+      }
+      deleteThread(threadId);
+      if (currentThreadIdRef.current === threadId) {
+        resetToNewChat();
+      }
+    },
+    [deleteThread, leaveActiveStream, resetToNewChat]
+  );
+
+  const handleClearHistory = useCallback(() => {
+    leaveActiveStream("discard");
+    clearHistory();
+    resetToNewChat();
+  }, [clearHistory, leaveActiveStream, resetToNewChat]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        handleNewChat();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleNewChat]);
 
   const handleSelectSavedThread = useCallback(
     (threadId: string, closeMobileDrawer: () => void) => {
@@ -90,12 +171,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
         closeMobileDrawer();
         return;
       }
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-        abortControllerRef.current = null;
-      }
-      inFlightLockRef.current = false;
-      setIsStreaming(false);
+      leaveActiveStream("keep");
 
       const restored = selectThread(threadId);
       if (!restored) {
@@ -108,7 +184,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
       setLensState((prev) => selectLensFromSidebar(prev, restored.persona));
       closeMobileDrawer();
     },
-    [selectThread]
+    [leaveActiveStream, selectThread]
   );
 
   const handleSelectView = useCallback((nextView: WorkspaceView) => {
@@ -117,8 +193,8 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
   }, []);
 
   const handleStopStreaming = useCallback(() => {
-    abortControllerRef.current?.abort();
-  }, []);
+    abortActiveStream("keep");
+  }, [abortActiveStream]);
 
   const handleSelectLensInline = useCallback((lens: PersonaId) => {
     setLensState((prev) => selectLensInline(prev, lens));
@@ -141,7 +217,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
 
       if (newThread) {
         // The stopped turn is no longer on screen, so it saves its partial reply to its own thread.
-        abortControllerRef.current?.abort();
+        leaveActiveStream("keep");
         currentThreadIdRef.current = null;
         threadCreatedAtRef.current = null;
         clearActiveThread();
@@ -185,9 +261,10 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
       setMessages([...baseMessages, assistantMsg]);
 
       const controller = new AbortController();
-      abortControllerRef.current = controller;
+      const request: ActiveRequest = { threadId, controller, discarded: false };
+      activeRequestRef.current = request;
       // Opening another thread clears the ref; this turn must then leave the canvas alone.
-      const isOnScreen = () => abortControllerRef.current === controller;
+      const isOnScreen = () => activeRequestRef.current === request;
       let accumulated = "";
       let blocks: CareerBlock[] = [];
 
@@ -233,7 +310,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
           setMessages(completedMessages);
         }
 
-        if (accumulated.trim().length > 0) {
+        if (accumulated.trim().length > 0 && !request.discarded) {
           saveCompletedTurn({
             threadId,
             persona,
@@ -268,7 +345,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
           if (isOnScreen()) {
             setMessages(stoppedMessages);
           }
-          if (accumulated.trim().length > 0) {
+          if (accumulated.trim().length > 0 && !request.discarded) {
             saveCompletedTurn({
               threadId,
               persona,
@@ -289,13 +366,13 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
         }
       } finally {
         if (isOnScreen()) {
-          abortControllerRef.current = null;
+          activeRequestRef.current = null;
           inFlightLockRef.current = false;
           setIsStreaming(false);
         }
       }
     },
-    [activeThreadId, apiUrl, clearActiveThread, messages, saveCompletedTurn]
+    [activeThreadId, apiUrl, clearActiveThread, leaveActiveStream, messages, saveCompletedTurn]
   );
 
   const handleAskAi = () => {
@@ -336,11 +413,20 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
               closeMobileDrawer();
             }}
           />
+          <NewChatButton
+            isCollapsed={isCollapsed}
+            onNewChat={() => {
+              handleNewChat();
+              closeMobileDrawer();
+            }}
+          />
           {!isCollapsed && (
             <RecentChatsList
               threads={threads}
               activeThreadId={activeThreadId}
               onSelectThread={(threadId) => handleSelectSavedThread(threadId, closeMobileDrawer)}
+              onDeleteThread={handleDeleteThread}
+              onClearHistory={handleClearHistory}
             />
           )}
         </>
