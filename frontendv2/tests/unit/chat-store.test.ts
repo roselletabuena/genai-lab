@@ -154,7 +154,7 @@ describe("User Story 1: Automatic turn persistence, ordering, and persona restor
             role: "assistant",
             content: "",
             createdAt: 1005,
-            error: "HTTP 500",
+            error: { kind: "http" as const, message: "failed" },
           },
         ],
       },
@@ -357,7 +357,7 @@ describe("User Story 2: 20-thread storage cap and transient runtime field stripp
         role: "assistant",
         content: "partial",
         createdAt: 5001,
-        error: "Network drop",
+        error: { kind: "http" as const, message: "failed" },
       }),
       null
     );
@@ -431,7 +431,7 @@ describe("User Story 3: Stateless 8-message outgoing history window (T015 / TC-1
         role: "assistant" as const,
         content: "partial failed",
         createdAt: 3000,
-        error: "HTTP 500",
+        error: { kind: "http" as const, message: "failed" },
       },
       {
         id: "m4-stream",
@@ -549,7 +549,13 @@ describe("User Story 4: Resilient recovery from corrupted, outdated, or blocked 
 describe("unanswered turns (Edge case: failed turn with no assistant reply)", () => {
   const messages = [
     { id: "u1", role: "user" as const, content: "Failed question", createdAt: 1 },
-    { id: "a1", role: "assistant" as const, content: "", createdAt: 2, error: "boom" },
+    {
+      id: "a1",
+      role: "assistant" as const,
+      content: "",
+      createdAt: 2,
+      error: { kind: "http" as const, message: "failed" },
+    },
     { id: "u2", role: "user" as const, content: "Stopped before reply", createdAt: 3 },
     { id: "u3", role: "user" as const, content: "Answered question", createdAt: 4 },
     { id: "a3", role: "assistant" as const, content: "Answer", createdAt: 5 },
