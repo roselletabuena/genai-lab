@@ -1,8 +1,8 @@
 "use client";
 
-import { MessageSquare, UserRound } from "lucide-react";
+import { FolderGit2, MessageSquare, UserRound } from "lucide-react";
 
-export type WorkspaceView = "chat" | "profile";
+export type WorkspaceView = "chat" | "profile" | "projects";
 
 export interface SidebarViewNavProps {
   activeView: WorkspaceView;
@@ -13,6 +13,7 @@ export interface SidebarViewNavProps {
 const VIEWS = [
   { id: "chat", label: "Chat", Icon: MessageSquare },
   { id: "profile", label: "Profile & Resume", Icon: UserRound },
+  { id: "projects", label: "Projects", Icon: FolderGit2 },
 ] as const;
 
 const FOCUS_RING_CLASS =
