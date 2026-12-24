@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_CORS_ORIGINS: list[str] = [
@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     port: int = 8000
     cors_origins: Annotated[list[str], NoDecode] = DEFAULT_CORS_ORIGINS.copy()
     stream_chunk_delay_seconds: float = 0.0
+    bedrock_model_id: str = "us.anthropic.claude-haiku-5-5"
+    llm_max_output_tokens: int = Field(default=1500, gt=0)
+    aws_region: str = "us-east-1"
 
     @field_validator("cors_origins", mode="before")
     @classmethod
