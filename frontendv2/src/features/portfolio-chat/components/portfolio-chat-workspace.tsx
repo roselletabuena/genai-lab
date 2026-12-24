@@ -19,11 +19,14 @@ import {
   selectLensInline,
   type LensState,
 } from "../lens-state";
+import { PORTFOLIO_PROFILE } from "../portfolio-data";
 import { AdaptiveBlockRegistry } from "./blocks/adaptive-block-registry";
 import { LensSelectionCanvas } from "./lens-selection-canvas";
 import { LensSidebarSwitcher } from "./lens-sidebar-switcher";
+import { ProfileResumeView } from "./profile-resume-view";
 import { RecentChatsList } from "./recent-chats-list";
 import { SafeProse } from "./safe-prose";
+import { SidebarViewNav, type WorkspaceView } from "./sidebar-view-nav";
 
 export interface PortfolioChatWorkspaceProps {
   apiUrl?: string;
@@ -65,6 +68,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
   const [messages, setMessages] = useState<RuntimeChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [view, setView] = useState<WorkspaceView>("chat");
 
   const counterRef = useRef(0);
   const threadCreatedAtRef = useRef<number | null>(null);
@@ -79,6 +83,7 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
 
   const handleSelectSavedThread = useCallback(
     (threadId: string, closeMobileDrawer: () => void) => {
+      setView("chat");
       // Reopening the thread already on screen must not abort its in-flight reply.
       if (threadId === currentThreadIdRef.current) {
         closeMobileDrawer();
@@ -104,6 +109,11 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
     },
     [selectThread]
   );
+
+  const handleSelectView = useCallback((nextView: WorkspaceView) => {
+    setView(nextView);
+    window.scrollTo({ top: 0 });
+  }, []);
 
   const handleStopStreaming = useCallback(() => {
     abortControllerRef.current?.abort();
@@ -287,9 +297,9 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
       headerContent={
         <div className="flex w-full items-center justify-between gap-3">
           <span className="truncate text-[13.5px] font-medium text-zinc-900 dark:text-zinc-100">
-            {activeThread ? activeThread.title : "New conversation"}
+            {view === "profile" ? "Profile & Resume" : (activeThread?.title ?? "New conversation")}
           </span>
-          {messages.length > 0 && (
+          {view === "chat" && messages.length > 0 && (
             <div className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#18181B] px-2.5 py-1 text-[11.5px] text-zinc-700 dark:text-zinc-300">
               <Sparkles className="h-3 w-3 text-zinc-900 dark:text-zinc-100" aria-hidden="true" />
               <span>{activeLensInfo.sidebarLabel}</span>
@@ -297,15 +307,25 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
           )}
         </div>
       }
-      sidebarContent={({ isCollapsed, closeMobileDrawer }) =>
-        isCollapsed ? null : (
-          <RecentChatsList
-            threads={threads}
-            activeThreadId={activeThreadId}
-            onSelectThread={(threadId) => handleSelectSavedThread(threadId, closeMobileDrawer)}
+      sidebarContent={({ isCollapsed, closeMobileDrawer }) => (
+        <>
+          <SidebarViewNav
+            activeView={view}
+            isCollapsed={isCollapsed}
+            onSelectView={(nextView) => {
+              handleSelectView(nextView);
+              closeMobileDrawer();
+            }}
           />
-        )
-      }
+          {!isCollapsed && (
+            <RecentChatsList
+              threads={threads}
+              activeThreadId={activeThreadId}
+              onSelectThread={(threadId) => handleSelectSavedThread(threadId, closeMobileDrawer)}
+            />
+          )}
+        </>
+      )}
       sidebarFooter={({ isCollapsed }) => (
         <LensSidebarSwitcher
           activeLens={activeLens}
@@ -314,99 +334,103 @@ export function PortfolioChatWorkspace({ apiUrl = "/api/chat" }: PortfolioChatWo
         />
       )}
     >
-      <div className="mx-auto flex h-full min-h-[calc(100vh-8rem)] w-full max-w-3xl flex-col justify-between gap-8">
-        <div className="flex flex-1 flex-col justify-center">
-          {messages.length === 0 ? (
-            <LensSelectionCanvas
-              activeLens={activeLens}
-              canvasStep={lensState.canvasStep}
-              isSubmitting={isStreaming}
-              onSelectLens={handleSelectLensInline}
-              onChangeLens={handleChangeLens}
-              onSubmitPrompt={submitMessage}
-            />
-          ) : (
-            <div data-testid="chat-messages" className="flex flex-col gap-4 py-2">
-              {messages.map((msg) => (
-                <article
-                  key={msg.id}
-                  data-role={msg.role}
-                  data-persona={msg.persona}
-                  className={[
-                    "rounded-lg border px-4 py-3 text-sm leading-6",
-                    msg.role === "user"
-                      ? "ml-auto max-w-[85%] border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--fg-primary)]"
-                      : "mr-auto w-full sm:max-w-[92%] border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-primary)]",
-                  ].join(" ")}
-                >
-                  <p className="mb-1 font-mono text-[11px] uppercase tracking-wider text-[var(--fg-muted)]">
-                    {msg.role === "user"
-                      ? "You"
-                      : `Assistant · ${getLensById(msg.persona ?? activeLens).sidebarLabel}`}
-                  </p>
-                  {msg.error ? (
-                    <p
-                      role="alert"
-                      data-testid="chat-turn-error"
-                      className="text-sm text-[var(--fg-muted)]"
-                    >
-                      {msg.error}
-                    </p>
-                  ) : (
-                    <SafeProse content={msg.content || (msg.isStreaming ? "Thinking…" : "")} />
-                  )}
-                  <AdaptiveBlockRegistry blocks={msg.blocks ?? []} />
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <form
-          onSubmit={handleFormSubmit}
-          className="sticky bottom-4 mx-auto w-full max-w-[780px] rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xs transition-colors focus-within:border-zinc-900 dark:focus-within:border-zinc-300"
-        >
-          <div className="flex items-center gap-2 p-2.5">
-            <input
-              type="text"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder="Ask about experience, projects, or system design…"
-              aria-label="Message composer"
-              data-testid="chat-composer-input"
-              className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-[14px] text-zinc-950 dark:text-zinc-50 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none"
-            />
-            {isStreaming ? (
-              <button
-                type="button"
-                onClick={handleStopStreaming}
-                aria-label="Stop generating"
-                data-testid="chat-composer-stop"
-                className={[
-                  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--fg-primary)] transition-colors",
-                  FOCUS_RING_CLASS,
-                ].join(" ")}
-              >
-                <Square className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+      {view === "profile" ? (
+        <ProfileResumeView profile={PORTFOLIO_PROFILE} />
+      ) : (
+        <div className="mx-auto flex h-full min-h-[calc(100vh-8rem)] w-full max-w-3xl flex-col justify-between gap-8">
+          <div className="flex flex-1 flex-col justify-center">
+            {messages.length === 0 ? (
+              <LensSelectionCanvas
+                activeLens={activeLens}
+                canvasStep={lensState.canvasStep}
+                isSubmitting={isStreaming}
+                onSelectLens={handleSelectLensInline}
+                onChangeLens={handleChangeLens}
+                onSubmitPrompt={submitMessage}
+              />
             ) : (
-              <button
-                type="submit"
-                disabled={draft.trim().length === 0}
-                aria-label="Send message"
-                data-testid="chat-composer-send"
-                className={[
-                  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 dark:bg-zinc-50 text-white dark:text-zinc-950 transition-colors",
-                  "hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-30",
-                  FOCUS_RING_CLASS,
-                ].join(" ")}
-              >
-                <ArrowUp className="h-4 w-4" aria-hidden="true" />
-              </button>
+              <div data-testid="chat-messages" className="flex flex-col gap-4 py-2">
+                {messages.map((msg) => (
+                  <article
+                    key={msg.id}
+                    data-role={msg.role}
+                    data-persona={msg.persona}
+                    className={[
+                      "rounded-lg border px-4 py-3 text-sm leading-6",
+                      msg.role === "user"
+                        ? "ml-auto max-w-[85%] border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--fg-primary)]"
+                        : "mr-auto w-full sm:max-w-[92%] border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--fg-primary)]",
+                    ].join(" ")}
+                  >
+                    <p className="mb-1 font-mono text-[11px] uppercase tracking-wider text-[var(--fg-muted)]">
+                      {msg.role === "user"
+                        ? "You"
+                        : `Assistant · ${getLensById(msg.persona ?? activeLens).sidebarLabel}`}
+                    </p>
+                    {msg.error ? (
+                      <p
+                        role="alert"
+                        data-testid="chat-turn-error"
+                        className="text-sm text-[var(--fg-muted)]"
+                      >
+                        {msg.error}
+                      </p>
+                    ) : (
+                      <SafeProse content={msg.content || (msg.isStreaming ? "Thinking…" : "")} />
+                    )}
+                    <AdaptiveBlockRegistry blocks={msg.blocks ?? []} />
+                  </article>
+                ))}
+              </div>
             )}
           </div>
-        </form>
-      </div>
+
+          <form
+            onSubmit={handleFormSubmit}
+            className="sticky bottom-4 mx-auto w-full max-w-[780px] rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xs transition-colors focus-within:border-zinc-900 dark:focus-within:border-zinc-300"
+          >
+            <div className="flex items-center gap-2 p-2.5">
+              <input
+                type="text"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder="Ask about experience, projects, or system design…"
+                aria-label="Message composer"
+                data-testid="chat-composer-input"
+                className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-[14px] text-zinc-950 dark:text-zinc-50 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none"
+              />
+              {isStreaming ? (
+                <button
+                  type="button"
+                  onClick={handleStopStreaming}
+                  aria-label="Stop generating"
+                  data-testid="chat-composer-stop"
+                  className={[
+                    "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--fg-primary)] transition-colors",
+                    FOCUS_RING_CLASS,
+                  ].join(" ")}
+                >
+                  <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={draft.trim().length === 0}
+                  aria-label="Send message"
+                  data-testid="chat-composer-send"
+                  className={[
+                    "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 dark:bg-zinc-50 text-white dark:text-zinc-950 transition-colors",
+                    "hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-30",
+                    FOCUS_RING_CLASS,
+                  ].join(" ")}
+                >
+                  <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
     </WorkspaceShell>
   );
 }

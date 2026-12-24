@@ -339,10 +339,11 @@ test.describe("Persist and Restore Recent Chats in localStorage (GL-63)", () => 
     const itemBtn = sidebar.getByTestId("recent-chat-item-thread-kbd-1");
     await expect(itemBtn).toBeVisible();
 
-    // Tab 1 = Collapse sidebar, Tab 2 = Recent chat item button (Light mode focus ring + Enter activation)
+    // Tabs: Collapse sidebar, Chat, Profile & Resume, then the recent chat item (focus ring + Enter)
     await page.locator("body").focus();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
+    for (let i = 0; i < 4; i += 1) {
+      await page.keyboard.press("Tab");
+    }
     await expect(itemBtn).toBeFocused();
 
     const lightFocusRing = await itemBtn.evaluate((el) => {
