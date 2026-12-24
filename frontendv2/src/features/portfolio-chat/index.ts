@@ -66,7 +66,17 @@ export {
 
 export { RecentChatsList, type RecentChatsListProps } from "./components/recent-chats-list";
 
-export { PORTFOLIO_PROFILE, type PortfolioProfile } from "./portfolio-data";
+export {
+  PORTFOLIO_PROFILE,
+  PORTFOLIO_PROJECTS,
+  PROJECT_CATEGORIES,
+  filterProjects,
+  type PortfolioProfile,
+  type PortfolioProject,
+  type ProjectCategory,
+  type ProjectFilter,
+} from "./portfolio-data";
+export { ProjectsView, type ProjectsViewProps } from "./components/projects-view";
 export { ProfileResumeView, type ProfileResumeViewProps } from "./components/profile-resume-view";
 export {
   SidebarViewNav,

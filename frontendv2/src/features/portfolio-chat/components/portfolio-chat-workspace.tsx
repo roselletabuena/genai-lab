@@ -15,7 +15,7 @@ import {
   selectLensInline,
   type LensState,
 } from "../lens-state";
-import { PORTFOLIO_PROFILE } from "../portfolio-data";
+import { PORTFOLIO_PROFILE, PORTFOLIO_PROJECTS, type PortfolioProject } from "../portfolio-data";
 import { AdaptiveBlockRegistry } from "./blocks/adaptive-block-registry";
 import { CopyReplyButton } from "./copy-reply-button";
 import { FollowUpChips } from "./follow-up-chips";
@@ -23,6 +23,7 @@ import { LensSelectionCanvas } from "./lens-selection-canvas";
 import { LensSidebarSwitcher } from "./lens-sidebar-switcher";
 import { NewChatButton } from "./new-chat-button";
 import { ProfileResumeView } from "./profile-resume-view";
+import { ProjectsView } from "./projects-view";
 import { RecentChatsList } from "./recent-chats-list";
 import { SafeProse } from "./safe-prose";
 import { SidebarViewNav, type WorkspaceView } from "./sidebar-view-nav";
@@ -369,6 +370,13 @@ export function PortfolioChatWorkspace() {
     void submitMessage(CAREER_OVERVIEW_PROMPT, activeLens, { newThread: true });
   };
 
+  const handleWalkThrough = (project: PortfolioProject) => {
+    handleSelectView("chat");
+    void submitMessage(`Walk me through the architecture of ${project.name}`, activeLens, {
+      newThread: true,
+    });
+  };
+
   const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void submitMessage(draft, activeLens);
@@ -403,7 +411,11 @@ export function PortfolioChatWorkspace() {
       headerContent={
         <div className="flex w-full items-center justify-between gap-3">
           <span className="truncate text-[13.5px] font-medium text-zinc-900 dark:text-zinc-100">
-            {view === "profile" ? "Profile & Resume" : (activeThread?.title ?? "New conversation")}
+            {view === "profile"
+              ? "Profile & Resume"
+              : view === "projects"
+                ? "Projects"
+                : (activeThread?.title ?? "New conversation")}
           </span>
           {view === "chat" && messages.length > 0 && (
             <div className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#18181B] px-2.5 py-1 text-[11.5px] text-zinc-700 dark:text-zinc-300">
@@ -451,6 +463,8 @@ export function PortfolioChatWorkspace() {
     >
       {view === "profile" ? (
         <ProfileResumeView profile={PORTFOLIO_PROFILE} onAskAi={handleAskAi} />
+      ) : view === "projects" ? (
+        <ProjectsView projects={PORTFOLIO_PROJECTS} onWalkThrough={handleWalkThrough} />
       ) : (
         <div className="mx-auto flex h-full min-h-[calc(100vh-8rem)] w-full max-w-3xl flex-col justify-between gap-8">
           <div className="flex flex-1 flex-col justify-center">
