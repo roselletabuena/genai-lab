@@ -364,9 +364,17 @@ export function PortfolioChatWorkspace() {
     [activeThreadId, clearActiveThread, leaveActiveStream, messages, saveCompletedTurn]
   );
 
+  /** Aborts with 'keep', shows the chat view and sends the prompt in a new thread under the active persona. */
+  const startThreadWithPrompt = useCallback(
+    (prompt: string) => {
+      handleSelectView("chat");
+      void submitMessage(prompt, activeLens, { newThread: true });
+    },
+    [activeLens, handleSelectView, submitMessage]
+  );
+
   const handleAskAi = () => {
-    handleSelectView("chat");
-    void submitMessage(CAREER_OVERVIEW_PROMPT, activeLens, { newThread: true });
+    startThreadWithPrompt(CAREER_OVERVIEW_PROMPT);
   };
 
   const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
