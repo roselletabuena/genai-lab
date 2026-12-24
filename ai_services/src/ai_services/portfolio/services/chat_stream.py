@@ -1,217 +1,97 @@
-"""Deterministic topic- and lens-aware reply planner for the portfolio chat API.
+"""Parser for the model's reply: streamed prose, then a block section.
 
-This module is the single seam where future LangGraph / LLM orchestration
-(`1.6 BE`) will replace the planner without changing FastAPI routing,
-Pydantic validation, or SSE framing. Blocks are returned as raw dicts: the
-router validates each one before emitting it.
+The model writes prose, then `BLOCK_MARKER`, then one JSON object
+`{"blocks": [...], "followUps": [...]}`. Prose is released as it arrives; only a
+possible partial marker at the end of the buffer is held back.
 """
 
-import asyncio
 import json
+import logging
 import re
-from collections.abc import AsyncIterator
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Literal
-from uuid import uuid4
+from dataclasses import dataclass, field
+from typing import Any
 
-from ai_services.portfolio.schemas import ChatRequest, Persona
+logger = logging.getLogger(__name__)
 
-Topic = Literal["enterprise_search", "experience", "projects", "general"]
-
-_DATA: dict[str, Any] = json.loads(
-    Path(__file__).with_name("portfolio_data.json").read_text(encoding="utf-8")
-)
-
-# Order is the precedence when a question matches several topics.
-_TOPIC_PATTERNS: tuple[tuple[Topic, re.Pattern[str]], ...] = (
-    (
-        "enterprise_search",
-        re.compile(r"\b(enterprise search|search architecture|rag|opensearch)\b"),
-    ),
-    ("experience", re.compile(r"\b(experience|career|background|resume|work history)\b")),
-    ("projects", re.compile(r"\b(projects?|genai products|shipped)\b")),
-)
-
-_PROSE: dict[Topic, dict[Persona, tuple[str, ...]]] = {
-    "enterprise_search": {
-        "recruiter": (
-            "Roselle designed a permission-aware enterprise search assistant: ",
-            "it answers from internal documentation while respecting document access. ",
-            "The design, its trade-offs, and the skills behind it are below.",
-        ),
-        "developer": (
-            "The stack combines BM25 and vector retrieval with pre-query access filters, ",
-            "merges results with Reciprocal Rank Fusion, and streams cited answers. ",
-            "Here are the data flow, the trade-offs, and the typed UI pattern.",
-        ),
-        "client": (
-            "Teams lose hours hunting through scattered documents. ",
-            "This assistant gives cited answers while keeping restricted information restricted. ",
-            "Here is how it works and what it protects.",
-        ),
-    },
-    "experience": {
-        "recruiter": (
-            "Here is a concise career summary: ",
-            "senior software engineering across AWS serverless, enterprise search, ",
-            "and applied generative AI, with impact and certifications below.",
-        ),
-        "developer": (
-            "Here is the engineering progression: ",
-            "full-stack TypeScript, then AWS serverless systems and applied GenAI. ",
-            "Each role lists its production stack and technical deliverables.",
-        ),
-        "client": (
-            "In plain terms: Roselle helps teams modernise cloud platforms ",
-            "and ship practical AI features they can depend on. ",
-            "Here are the outcomes and where they came from.",
-        ),
-    },
-    "projects": {
-        "recruiter": (
-            "These flagship projects show production-ready AI work: ",
-            "knowledge search, developer automation, and this portfolio, ",
-            "with the skills each one draws on.",
-        ),
-        "developer": (
-            "Each project solves a real production constraint. ",
-            "Below are the project cards, the adaptive UI runtime flow, ",
-            "and the schema registry pattern behind it.",
-        ),
-        "client": (
-            "Each of these solves a concrete operational problem: ",
-            "finding knowledge, lowering cloud cost, and removing repetitive work.",
-        ),
-    },
-    "general": {
-        "recruiter": (
-            "Here is a concise recruiter-focused summary: ",
-            "Roselle designs and delivers production AWS cloud architectures, ",
-            "full-stack TypeScript/Python services, and reliable AI systems.",
-        ),
-        "developer": (
-            "Here is a developer-focused walkthrough: ",
-            "Roselle builds serverless AWS systems using Lambda, DynamoDB, S3, and Bedrock, ",
-            "backed by typed FastAPI and Fastify APIs with automated test gates.",
-        ),
-        "client": (
-            "Here is a founder/client-focused overview: ",
-            "Roselle turns complex engineering ideas into shipped, maintainable products ",
-            "with pragmatic architecture, clear milestones, and measurable outcomes.",
-        ),
-    },
-}
-
-_BLOCKS: dict[Topic, dict[Persona, tuple[str, ...]]] = {
-    "enterprise_search": {
-        "recruiter": ("search_diagram", "search_tradeoffs", "skills"),
-        "developer": ("search_diagram", "search_tradeoffs", "code"),
-        "client": ("search_diagram", "search_tradeoffs", "search_metrics"),
-    },
-    "experience": {
-        "recruiter": ("experience_metrics", "timeline", "skills"),
-        "developer": ("timeline", "skills"),
-        "client": ("experience_metrics", "timeline"),
-    },
-    "projects": {
-        "recruiter": ("projects", "skills"),
-        "developer": ("projects", "portfolio_diagram", "code"),
-        "client": ("projects", "project_metrics"),
-    },
-    "general": {
-        "recruiter": ("skills",),
-        "developer": ("skills",),
-        "client": ("skills",),
-    },
-}
-
-_BLOCK_CONTENT: dict[str, tuple[str, dict[str, Any]]] = {
-    "experience_metrics": ("impact_metrics", _DATA["experienceMetrics"]),
-    "project_metrics": ("impact_metrics", _DATA["projectMetrics"]),
-    "search_metrics": ("impact_metrics", _DATA["searchMetrics"]),
-    "timeline": (
-        "experience_timeline",
-        {"title": "Career Timeline", "roles": _DATA["experienceRoles"]},
-    ),
-    "projects": (
-        "project_cards",
-        {"title": "Featured AI & Cloud Projects", "projects": _DATA["projects"]},
-    ),
-    "search_diagram": ("architecture_diagram", _DATA["searchDiagram"]),
-    "portfolio_diagram": ("architecture_diagram", _DATA["portfolioDiagram"]),
-    "search_tradeoffs": ("tradeoff_matrix", _DATA["searchTradeoffs"]),
-    "skills": (
-        "skills_certs",
-        {
-            "title": "Skills & AWS Certifications",
-            "groups": _DATA["skillGroups"],
-            "certifications": _DATA["certifications"],
-        },
-    ),
-    "code": ("code_snippet", _DATA["codeSnippet"]),
-}
-
-_FOLLOW_UPS: dict[Topic, tuple[str, ...]] = {
-    "enterprise_search": (
-        "Show me your most interesting AI projects.",
-        "Tell me about your professional experience.",
-    ),
-    "experience": (
-        "What are your core technical skills and certifications?",
-        "Show me your most interesting AI projects.",
-        "Explain your enterprise search architecture.",
-    ),
-    "projects": (
-        "Explain your enterprise search architecture.",
-        "Tell me about your professional experience.",
-    ),
-    "general": (
-        "Tell me about your professional experience.",
-        "Show me your most interesting AI projects.",
-        "Explain your enterprise search architecture.",
-    ),
-}
+BLOCK_MARKER = "<<<BLOCKS>>>"
+MAX_FOLLOW_UPS = 4
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
-@dataclass(frozen=True)
-class ReplyPlan:
-    """Prose chunks, unvalidated blocks, and follow-up prompts for one reply."""
+@dataclass
+class ParsedTail:
+    """Blocks (unvalidated) and follow-up prompts read from the block section."""
 
-    chunks: tuple[str, ...]
-    blocks: tuple[Any, ...]
-    follow_ups: tuple[str, ...]
+    blocks: list[Any] = field(default_factory=list)
+    follow_ups: list[str] = field(default_factory=list)
 
 
-def detect_topic(message: str) -> Topic:
-    """Pick the single topic of a question by fixed precedence."""
-    lowered = message.lower()
-    return next(
-        (topic for topic, pattern in _TOPIC_PATTERNS if pattern.search(lowered)),
-        "general",
+class ReplyParser:
+    """Incrementally split model output into prose deltas and a block section."""
+
+    def __init__(self) -> None:
+        self._buffer = ""
+        self._tail = ""
+        self._in_tail = False
+
+    def feed(self, chunk: str) -> list[str]:
+        """Take one model chunk and return the prose that is safe to send now."""
+        if self._in_tail:
+            self._tail += chunk
+            return []
+        self._buffer += chunk
+        index = self._buffer.find(BLOCK_MARKER)
+        if index >= 0:
+            prose = self._buffer[:index].rstrip()
+            self._tail = self._buffer[index + len(BLOCK_MARKER) :]
+            self._buffer = ""
+            self._in_tail = True
+            return [prose] if prose else []
+        # Hold back a possible partial marker and any whitespace before it.
+        safe = self._buffer[: len(self._buffer) - self._partial_marker_length()]
+        ready = safe.rstrip()
+        self._buffer = self._buffer[len(ready) :]
+        return [ready] if ready else []
+
+    def finish(self) -> tuple[list[str], ParsedTail]:
+        """Flush held-back prose and parse the block section."""
+        prose = []
+        if not self._in_tail and self._buffer.strip():
+            prose.append(self._buffer.rstrip())
+        self._buffer = ""
+        return prose, parse_tail(self._tail)
+
+    def _partial_marker_length(self) -> int:
+        for size in range(min(len(BLOCK_MARKER) - 1, len(self._buffer)), 0, -1):
+            if BLOCK_MARKER.startswith(self._buffer[-size:]):
+                return size
+        return 0
+
+
+def parse_tail(raw: str) -> ParsedTail:
+    """Read the JSON block section; anything unreadable yields an empty result."""
+    text = _FENCE.sub("", raw.strip())
+    if not text:
+        return ParsedTail()
+    try:
+        data = json.loads(text)
+    except ValueError:
+        logger.warning("Model block section was not valid JSON; no blocks sent.")
+        return ParsedTail()
+    if not isinstance(data, dict):
+        logger.warning("Model block section was not a JSON object; no blocks sent.")
+        return ParsedTail()
+    blocks = data.get("blocks")
+    prompts = data.get("followUps", data.get("follow_ups"))
+    return ParsedTail(
+        blocks=blocks if isinstance(blocks, list) else [],
+        follow_ups=clean_follow_ups(prompts),
     )
 
 
-def plan_reply(request: ChatRequest) -> ReplyPlan:
-    """Choose the reply for the question's topic and the visitor's lens."""
-    topic = detect_topic(request.message)
-    blocks = []
-    for name in _BLOCKS[topic][request.persona]:
-        block_type, content = _BLOCK_CONTENT[name]
-        blocks.append({**content, "type": block_type, "id": f"{block_type}-{uuid4().hex}"})
-    return ReplyPlan(
-        chunks=_PROSE[topic][request.persona],
-        blocks=tuple(blocks),
-        follow_ups=_FOLLOW_UPS[topic],
-    )
-
-
-async def iter_reply_chunks(
-    plan: ReplyPlan,
-    chunk_delay_seconds: float = 0.0,
-) -> AsyncIterator[str]:
-    """Yield the plan's prose incrementally."""
-    for chunk in plan.chunks:
-        if chunk_delay_seconds > 0:
-            await asyncio.sleep(chunk_delay_seconds)
-        yield chunk
+def clean_follow_ups(prompts: object) -> list[str]:
+    """Keep non-empty string prompts, at most `MAX_FOLLOW_UPS`."""
+    if not isinstance(prompts, list):
+        return []
+    cleaned = [p.strip() for p in prompts if isinstance(p, str) and p.strip()]
+    return cleaned[:MAX_FOLLOW_UPS]
