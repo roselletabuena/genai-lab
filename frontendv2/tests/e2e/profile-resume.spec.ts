@@ -79,3 +79,56 @@ test.describe("Profile & Resume (GL-66)", () => {
     expect(await hasHorizontalOverflow(page)).toBe(false);
   });
 });
+
+test.describe("Profile & Resume copy email (GL-66)", () => {
+  test("TC-1.5a-02: copies the address and confirms briefly", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.clock.install();
+    await page.goto("/");
+    await openProfile(page);
+
+    const button = page.getByTestId("copy-email-button");
+    await expect(button).toHaveText("Copy email");
+    await button.click();
+    await expect(button).toHaveText("Copied email");
+    await expect(page.getByRole("status")).toHaveText("Copied email");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("hello@roselle.dev");
+
+    // A second click restarts the two seconds.
+    await page.clock.fastForward(1500);
+    await button.click();
+    await page.clock.fastForward(1500);
+    await expect(button).toHaveText("Copied email");
+    await page.clock.fastForward(600);
+    await expect(button).toHaveText("Copy email");
+  });
+
+  test("a refused copy never claims success", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: () => Promise.reject(new Error("denied")) },
+      });
+    });
+    await page.goto("/");
+    await openProfile(page);
+
+    const button = page.getByTestId("copy-email-button");
+    await button.click();
+    await expect(button).toHaveText("Copy failed");
+    await expect(page.getByTestId("profile-resume-view")).toContainText("hello@roselle.dev");
+  });
+
+  test("leaving the view while confirming raises no error", async ({ page, context }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.clock.install();
+    await page.goto("/");
+    await openProfile(page);
+    await page.getByTestId("copy-email-button").click();
+    await page.getByTestId("sidebar-nav-chat").click();
+    await page.clock.fastForward(2500);
+    await expect(page.getByTestId("chat-composer-input")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
