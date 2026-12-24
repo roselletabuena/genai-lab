@@ -1,5 +1,5 @@
 ---
-name: speckit-workflow
+name: speckit
 description: >-
   Automates the end-to-end Spec-Kit and Jira story workflow: ingests a Jira ticket,
   creates an isolated git worktree, runs /speckit-specify, runs /speckit-clarify
@@ -12,7 +12,7 @@ description: >-
 compatibility: Requires git, PowerShell, TWG CLI (twg), GitHub CLI (gh), and .specify/ structure
 ---
 
-# Automated Spec-Kit Jira Workflow (`/speckit-workflow`)
+# Automated Spec-Kit Jira Workflow (`/speckit`)
 
 ## User Input
 
@@ -22,7 +22,7 @@ $ARGUMENTS
 
 You **MUST** parse `$ARGUMENTS` for a Jira issue key (e.g., `GL-63`) or Jira browse URL (e.g., `https://the-three-devsketeers.atlassian.net/browse/GL-63`) plus any optional user instructions. If no Jira ticket key or URL is supplied, ask the user for the Jira ticket before proceeding.
 
-> **Skill Routing Note**: Prefer `speckit-workflow` over `jira-story-implementer` whenever the user asks for `/speckit-workflow`, mentions Spec-Kit artifacts (`spec.md`, `plan.md`, `tasks.md`), or wants full Spec-Driven Development governance before coding. Use `jira-story-implementer` only for direct code-first Jira tasks that explicitly skip Spec-Kit authoring.
+> **Skill Routing Note**: Prefer `speckit` over `jira-story-implementer` whenever the user asks for `/speckit`, mentions Spec-Kit artifacts (`spec.md`, `plan.md`, `tasks.md`), or wants full Spec-Driven Development governance before coding. Use `jira-story-implementer` only for direct code-first Jira tasks that explicitly skip Spec-Kit authoring.
 
 ---
 
@@ -96,7 +96,7 @@ Never implement on `main` or contaminate the root checkout:
    _(If the branch or worktree already exists from an earlier partial run, reuse it cleanly after verifying `git status`.)_
 3. **Pin Spec-Kit execution to the worktree**:
    - Run all subsequent PowerShell, `npm`, `git`, and `.specify/scripts/powershell/*.ps1` commands with `<WORKTREE_ROOT>` as the working directory (or `$env:SPECIFY_INIT_DIR = "<WORKTREE_ROOT>"`).
-   - If `.agents/skills/speckit-workflow/scripts/check-spec-readiness.ps1` does not yet exist in `<WORKTREE_ROOT>` (for example, before `speckit-workflow` is merged into `origin/main`), invoke it via its `<REPO_ROOT>` path with `$env:SPECIFY_INIT_DIR = "<WORKTREE_ROOT>"` so path resolution still targets the worktree without dirtying it.
+   - If `.agents/skills/speckit/scripts/check-spec-readiness.ps1` does not yet exist in `<WORKTREE_ROOT>` (for example, before `speckit` is merged into `origin/main`), invoke it via its `<REPO_ROOT>` path with `$env:SPECIFY_INIT_DIR = "<WORKTREE_ROOT>"` so path resolution still targets the worktree without dirtying it.
    - If an untracked `specs/<NNN>-<slug>/` folder for `<JIRA-KEY>` already exists in the root workspace before worktree creation, move or copy it into `<WORKTREE_ROOT>/specs/` and set `<WORKTREE_ROOT>/.specify/feature.json` to point to it so no prior work is lost or left dirty in root.
    - Ensure workspace dependencies are available in `<WORKTREE_ROOT>` before running build/test commands (e.g., `npm ci` when `node_modules` is absent).
 
@@ -143,12 +143,12 @@ Read and execute [`.agents/skills/speckit-clarify/SKILL.md`](../speckit-clarify/
 
 **NON-NEGOTIABLE RULE**: Never proceed to `/speckit-plan` unless `spec.md` passes every quality check and its status is `**Status**: Ready`.
 
-1. Execute the readiness gate script from `<WORKTREE_ROOT>` (falling back to `<REPO_ROOT>/.agents/skills/speckit-workflow/scripts/check-spec-readiness.ps1` with `$env:SPECIFY_INIT_DIR = "<WORKTREE_ROOT>"` if the skill is not yet committed on `origin/main`):
+1. Execute the readiness gate script from `<WORKTREE_ROOT>` (falling back to `<REPO_ROOT>/.agents/skills/speckit/scripts/check-spec-readiness.ps1` with `$env:SPECIFY_INIT_DIR = "<WORKTREE_ROOT>"` if the skill is not yet committed on `origin/main`):
    ```powershell
-   $scriptPath = if (Test-Path .agents/skills/speckit-workflow/scripts/check-spec-readiness.ps1) {
-       ".agents/skills/speckit-workflow/scripts/check-spec-readiness.ps1"
+   $scriptPath = if (Test-Path .agents/skills/speckit/scripts/check-spec-readiness.ps1) {
+       ".agents/skills/speckit/scripts/check-spec-readiness.ps1"
    } else {
-       "<REPO_ROOT>/.agents/skills/speckit-workflow/scripts/check-spec-readiness.ps1"
+       "<REPO_ROOT>/.agents/skills/speckit/scripts/check-spec-readiness.ps1"
    }
    powershell -NoProfile -ExecutionPolicy Bypass -File $scriptPath -Promote -Json
    ```
